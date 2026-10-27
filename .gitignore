@@ -25,6 +25,9 @@ profile.cov
 go.work
 go.work.sum
 
+# Binary from `go build` in backend/cmd/api
+/backend/cmd/api/api
+
 # env file
 .env
 
