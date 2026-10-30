@@ -3,14 +3,22 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"log"
 	"net/http"
 	"os"
 	"time"
 
+	"github.com/SimosTigkas/inventory-pricing-service/backend/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 )
+
+type server struct {
+	pool *pgxpool.Pool
+}
 
 func main() {
 	databaseURL := os.Getenv("DATABASE_URL")
@@ -34,8 +42,22 @@ func main() {
 		log.Fatalf("ping database: %v", err)
 	}
 
+	db, err := sql.Open("pgx", databaseURL)
+	if err != nil {
+		log.Fatalf("open database: %v", err)
+	}
+	goose.SetBaseFS(migrations.FS)
+	if err := goose.SetDialect("postgres"); err != nil {
+		log.Fatalf("set goose dialect: %v", err)
+	}
+	if err := goose.Up(db, "."); err != nil {
+		log.Fatalf("run migrations: %v", err)
+	}
+	db.Close()
+
+	s := &server{pool: pool}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", handleHealth)
+	mux.HandleFunc("GET /health", s.handleHealth)
 
 	srv := &http.Server{
 		Addr:              ":" + port,
@@ -49,7 +71,15 @@ func main() {
 	}
 }
 
-func handleHealth(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := s.pool.Ping(ctx); err != nil {
+		log.Printf("health check: ping database: %v", err)
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(map[string]string{"status": "unavailable"})
+		return
+	}
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
