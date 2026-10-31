@@ -58,6 +58,7 @@ func main() {
 	s := &server{pool: pool}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.handleHealth)
+	mux.HandleFunc("POST /items", s.handleCreateItem)
 
 	srv := &http.Server{
 		Addr:              ":" + port,
