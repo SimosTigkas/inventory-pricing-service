@@ -1,4 +1,3 @@
-// Command api starts the inventory-pricing-service HTTP server.
 package main
 
 import (
@@ -59,6 +58,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("POST /items", s.handleCreateItem)
+	mux.HandleFunc("GET /items", s.handleListItems)
 
 	srv := &http.Server{
 		Addr:              ":" + port,

@@ -5,10 +5,14 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
+
+const defaultLimit = 20
+const maxLimit = 100
 
 type item struct {
 	ID         int64     `json:"id"`
@@ -23,6 +27,18 @@ type createItemRequest struct {
 	SKU        string `json:"sku"`
 	Name       string `json:"name"`
 	PriceCents *int32 `json:"price_cents"`
+}
+
+type itemWithStock struct {
+	item
+	OnHand    int32 `json:"on_hand"`
+	Reserved  int32 `json:"reserved"`
+	Available int32 `json:"available"`
+}
+
+type listItemsResponse struct {
+	Items     []itemWithStock `json:"items"`
+	NextAfter *int64          `json:"next_after"`
 }
 
 func writeInternalError(w http.ResponseWriter, err error) {
@@ -93,4 +109,61 @@ func (s *server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *server) handleListItems(w http.ResponseWriter, r *http.Request) {
+	limit := defaultLimit
+	if v := r.URL.Query().Get("limit"); v != "" {
+		parsed, err := strconv.Atoi(v)
+		if err != nil || parsed < 1 || parsed > maxLimit {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "limit must be between 1 and 100"})
+			return
+		}
+		limit = parsed
+	}
+	var after int64
+	if v := r.URL.Query().Get("after"); v != "" {
+		parsed, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || parsed < 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "after must be a non-negative integer"})
+			return
+		}
+		after = parsed
+	}
+	rows, err := s.pool.Query(r.Context(),
+		`SELECT items.id, items.sku, items.name, items.price_cents, items.created_at, items.updated_at, stock.on_hand, stock.reserved
+		FROM items JOIN stock ON stock.item_id = items.id
+		WHERE items.id > $1
+		ORDER BY items.id
+		LIMIT $2`,
+		after, limit,
+	)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	defer rows.Close()
+	items := []itemWithStock{}
+	for rows.Next() {
+		var row itemWithStock
+		err = rows.Scan(
+			&row.ID, &row.SKU, &row.Name, &row.PriceCents, &row.CreatedAt, &row.UpdatedAt, &row.OnHand, &row.Reserved,
+		)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		row.Available = row.OnHand - row.Reserved
+		items = append(items, row)
+	}
+	if err := rows.Err(); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	resp := listItemsResponse{Items: items}
+	if len(items) == limit {
+		last := items[len(items)-1].ID
+		resp.NextAfter = &last
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
