@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 )
 
@@ -72,5 +73,142 @@ func TestCreateItemCreatesStock(t *testing.T) {
 	}
 	if onHand != 0 || reserved != 0 {
 		t.Errorf("got on_hand %d, reserved %d, want 0 and 0", onHand, reserved)
+	}
+}
+
+func TestListItemsParams(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
+
+	tests := []struct {
+		name       string
+		query      string
+		wantStatus int
+	}{
+		{"no params", "", 200},
+		{"limit is 100", "?limit=100", 200},
+		{"limit is 0", "?limit=0", 400},
+		{"limit is 101", "?limit=101", 400},
+		{"limit is abc", "?limit=abc", 400},
+		{"after is 0", "?after=0", 200},
+		{"after is -1", "?after=-1", 400},
+		{"after is abc", "?after=abc", 400},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := getItems(t, s, tt.query)
+			if rec.Code != tt.wantStatus {
+				t.Errorf("got status %d, want %d", rec.Code, tt.wantStatus)
+			}
+		})
+	}
+}
+
+func TestListItemsPagination(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
+
+	rec := postItem(t, s, `{"sku":"A","name":"Soft cookie","price_cents":250}`)
+	if rec.Code != 201 {
+		t.Fatalf("create A: got status %d, want 201", rec.Code)
+	}
+	rec = postItem(t, s, `{"sku":"B","name":"Cheesecake","price_cents":450}`)
+	if rec.Code != 201 {
+		t.Fatalf("create B: got status %d, want 201", rec.Code)
+	}
+	rec = postItem(t, s, `{"sku":"C","name":"Blueberry pie","price_cents":300}`)
+	if rec.Code != 201 {
+		t.Fatalf("create C: got status %d, want 201", rec.Code)
+	}
+	rec = getItems(t, s, "?limit=2")
+	if rec.Code != 200 {
+		t.Fatalf("first page: got status %d, want 200", rec.Code)
+	}
+	var first listItemsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&first); err != nil {
+		t.Fatalf("decode first page: %v", err)
+	}
+	if len(first.Items) != 2 {
+		t.Fatalf("first page has %d items, want 2", len(first.Items))
+	}
+	if first.NextAfter == nil {
+		t.Fatal("first page: next_after is nil, want a value")
+	}
+	query := fmt.Sprintf("?limit=2&after=%d", *first.NextAfter)
+	rec = getItems(t, s, query)
+	if rec.Code != 200 {
+		t.Fatalf("second page: got status %d, want 200", rec.Code)
+	}
+	var second listItemsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&second); err != nil {
+		t.Fatalf("decode second page: %v", err)
+	}
+	if len(second.Items) != 1 {
+		t.Fatalf("Page two has %v items instead of 1", len(second.Items))
+	}
+	if second.Items[0].SKU != "C" {
+		t.Errorf("last item's sku is: %v while it should be C", second.Items[0].SKU)
+	}
+	if second.NextAfter != nil {
+		t.Errorf("second page: next_after is %d, want nil", *second.NextAfter)
+	}
+}
+
+func TestListItemsEmpty(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
+
+	rec := getItems(t, s, "")
+	if rec.Code != 200 {
+		t.Fatalf("got status %d, wanted 200", rec.Code)
+	}
+	var page listItemsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&page); err != nil {
+		t.Fatalf("decode page: %v", err)
+	}
+	if page.Items == nil {
+		t.Fatalf("items is nil, want an empty slice")
+	}
+	if len(page.Items) != 0 {
+		t.Errorf("got %d items, want 0", len(page.Items))
+	}
+	if page.NextAfter != nil {
+		t.Errorf("next_after is %d, want nil", *page.NextAfter)
+	}
+}
+
+func TestListItemsAvailable(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
+
+	rec := postItem(t, s, `{"sku":"one","name":"Soft cookie","price_cents":250}`)
+	if rec.Code != 201 {
+		t.Fatalf("create one: got status %d, want 201", rec.Code)
+	}
+	_, err := s.pool.Exec(context.Background(),
+		`UPDATE stock SET on_hand = 10, reserved = 3`)
+	if err != nil {
+		t.Fatalf("set stock: %v", err)
+	}
+	rec = getItems(t, s, "")
+	if rec.Code != 200 {
+		t.Fatalf("got status %d, want 200", rec.Code)
+	}
+	var page listItemsResponse
+	if err := json.NewDecoder(rec.Body).Decode(&page); err != nil {
+		t.Fatalf("decode page: %v", err)
+	}
+	if len(page.Items) != 1 {
+		t.Fatalf("got %d items, want 1", len(page.Items))
+	}
+	got := page.Items[0]
+	if got.OnHand != 10 {
+		t.Errorf("on_hand: got %d, want 10", got.OnHand)
+	}
+	if got.Reserved != 3 {
+		t.Errorf("reserved: got %d, want 3", got.Reserved)
+	}
+	if got.Available != 7 {
+		t.Errorf("available: got %d, want 7", got.Available)
 	}
 }

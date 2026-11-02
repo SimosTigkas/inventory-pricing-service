@@ -13,7 +13,6 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// newTestServer returns a server connected to the test database, with all migrations applied. The pool is closed when the test ends.
 func newTestServer(t *testing.T) *server {
 	t.Helper()
 
@@ -21,7 +20,7 @@ func newTestServer(t *testing.T) *server {
 	if url == "" {
 		t.Fatal("TEST_DATABASE_URL is not set")
 	}
-	// resetDB empties tables, so never let it run against the dev database.
+
 	if !strings.Contains(url, "_test") {
 		t.Fatalf("TEST_DATABASE_URL must point at a test database, got %q", url)
 	}
@@ -50,7 +49,6 @@ func newTestServer(t *testing.T) *server {
 	return &server{pool: pool}
 }
 
-// resetDB empties the tables so each test case starts clean.
 func resetDB(t *testing.T, s *server) {
 	t.Helper()
 
@@ -66,5 +64,14 @@ func postItem(t *testing.T, s *server, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("POST", "/items", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	s.handleCreateItem(rec, req)
+	return rec
+}
+
+func getItems(t *testing.T, s *server, query string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequest("GET", "/items"+query, nil)
+	rec := httptest.NewRecorder()
+	s.handleListItems(rec, req)
 	return rec
 }
