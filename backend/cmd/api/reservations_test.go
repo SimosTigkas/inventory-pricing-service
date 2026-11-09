@@ -1,0 +1,95 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"testing"
+)
+
+func TestCreateReservationValidation(t *testing.T) {
+	s := newTestServer(t)
+
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+		wantError  string
+	}{
+		{"malformed JSON", `not a JSON`, 400, "invalid request body"},
+		{"missing order_id", `{"order_id":"", "items":[{"item_id":1, "quantity":1}]}`, 400, "order_id is required"},
+		{"empty items", `{"order_id":"ord-1", "items":[]}`, 400, "items are required"},
+		{"quantity zero", `{"order_id":"ord-1","items":[{"item_id":1,"quantity":0}]}`, 400, "quantity for item 1 must be positive"},
+		{"duplicate item", `{"order_id":"ord-1","items":[{"item_id":1, "quantity":1}, {"item_id":1, "quantity":2}]}`, 400, "item 1 appears more than once"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resetDB(t, s)
+			rec := postReservation(t, s, tt.body)
+			if rec.Code != tt.wantStatus {
+				t.Errorf("got status %d, want %d", rec.Code, tt.wantStatus)
+			}
+			var got map[string]string
+			if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+				t.Fatalf("decode body: %v", err)
+			}
+			if got["error"] != tt.wantError {
+				t.Errorf("got error %q, want %q", got["error"], tt.wantError)
+			}
+		})
+
+	}
+}
+
+func TestCreateReservationSuccess(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
+
+	breadID := createItemWithStock(t, s, "BREAD-1", 5)
+	oatID := createItemWithStock(t, s, "OAT-1", 5)
+	body := fmt.Sprintf(`{"order_id":"ord-1","items":[{"item_id":%d,"quantity":1},{"item_id":%d,"quantity":2}]}`, oatID, breadID)
+	rec := postReservation(t, s, body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201, body: %s", rec.Code, rec.Body)
+	}
+	var res reservation
+	if err := json.NewDecoder(rec.Body).Decode(&res); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if res.Status != "pending" {
+		t.Errorf("status = %q, want %q", res.Status, "pending")
+	}
+	if res.OrderID != "ord-1" {
+		t.Errorf("order_id = %q, want %q", res.OrderID, "ord-1")
+	}
+	onHand1, reserved1 := stockOf(t, s, oatID)
+	if onHand1 != 5 {
+		t.Errorf("on_hand for item %d = %d, want %d", oatID, onHand1, 5)
+	}
+	if reserved1 != 1 {
+		t.Errorf("reserved for item %d = %d, want %d", oatID, reserved1, 1)
+	}
+	onHand2, reserved2 := stockOf(t, s, breadID)
+	if onHand2 != 5 {
+		t.Errorf("on_hand for item %d = %d, want %d", breadID, onHand2, 5)
+	}
+	if reserved2 != 2 {
+		t.Errorf("reserved for item %d = %d, want %d", breadID, reserved2, 2)
+	}
+}
+
+// func TestCreateReservationNotFound(t *testing.T) {
+// 	s := newTestServer(t)
+
+// }
+
+// func TestCreateReservationNotEnoughStock(t *testing.T) {
+// 	s := newTestServer(t)
+
+// }
+
+// func TestCreateReservationDuplicateOrder(t *testing.T) {
+// 	s := newTestServer(t)
+
+// }
