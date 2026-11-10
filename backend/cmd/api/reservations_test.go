@@ -79,10 +79,38 @@ func TestCreateReservationSuccess(t *testing.T) {
 	}
 }
 
-// func TestCreateReservationNotFound(t *testing.T) {
-// 	s := newTestServer(t)
+func TestCreateReservationNotFound(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
 
-// }
+	breadID := createItemWithStock(t, s, "BREAD-1", 5)
+	body := fmt.Sprintf(`{"order_id":"ord-1","items":[{"item_id":%d,"quantity":1},{"item_id":%d,"quantity":2}]}`, breadID, 999999)
+	rec := postReservation(t, s, body)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404, body: %s", rec.Code, rec.Body)
+	}
+	var got map[string]string
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if want := "item 999999 not found"; got["error"] != want {
+		t.Errorf("got error %q, want %q", got["error"], want)
+	}
+	onHand1, reserved1 := stockOf(t, s, breadID)
+	if onHand1 != 5 {
+		t.Errorf("on_hand for item %d = %d, want %d", breadID, onHand1, 5)
+	}
+	if reserved1 != 0 {
+		t.Errorf("reserved for item %d = %d, want %d", breadID, reserved1, 0)
+	}
+	var n int
+	if err := s.pool.QueryRow(t.Context(), "SELECT count(*) FROM reservations").Scan(&n); err != nil {
+		t.Fatalf("count reservations: %v", err)
+	}
+	if n != 0 {
+		t.Errorf("got %d reservations, want 0", n)
+	}
+}
 
 // func TestCreateReservationNotEnoughStock(t *testing.T) {
 // 	s := newTestServer(t)
