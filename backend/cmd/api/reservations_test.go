@@ -112,10 +112,46 @@ func TestCreateReservationNotFound(t *testing.T) {
 	}
 }
 
-// func TestCreateReservationNotEnoughStock(t *testing.T) {
-// 	s := newTestServer(t)
+func TestCreateReservationNotEnoughStock(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
 
-// }
+	itemA := createItemWithStock(t, s, "BREAD-1", 5)
+	itemB := createItemWithStock(t, s, "OAT-1", 1)
+	body := fmt.Sprintf(`{"order_id":"ord-1","items":[{"item_id":%d,"quantity":3},{"item_id":%d,"quantity":2}]}`, itemB, itemA)
+	rec := postReservation(t, s, body)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409, body: %s", rec.Code, rec.Body)
+	}
+	var got map[string]string
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if want := fmt.Sprintf("not enough stock for item %d", itemB); got["error"] != want {
+		t.Errorf("got error %q, want %q", got["error"], want)
+	}
+	onHand1, reserved1 := stockOf(t, s, itemA)
+	if onHand1 != 5 {
+		t.Errorf("on_hand for item %d = %d, want %d", itemA, onHand1, 5)
+	}
+	if reserved1 != 0 {
+		t.Errorf("reserved for item %d = %d, want %d", itemA, reserved1, 0)
+	}
+	onHand2, reserved2 := stockOf(t, s, itemB)
+	if onHand2 != 1 {
+		t.Errorf("on_hand for item %d = %d, want %d", itemB, onHand2, 1)
+	}
+	if reserved2 != 0 {
+		t.Errorf("reserved for item %d = %d, want %d", itemB, reserved2, 0)
+	}
+	var n int
+	if err := s.pool.QueryRow(t.Context(), "SELECT count(*) FROM reservations").Scan(&n); err != nil {
+		t.Fatalf("count reservations: %v", err)
+	}
+	if n != 0 {
+		t.Errorf("got %d reservations, want 0", n)
+	}
+}
 
 // func TestCreateReservationDuplicateOrder(t *testing.T) {
 // 	s := newTestServer(t)
