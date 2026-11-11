@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sync"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestCreateReservationValidation(t *testing.T) {
@@ -180,6 +183,66 @@ func TestCreateReservationDuplicateOrder(t *testing.T) {
 	}
 	if reserved1 != 2 {
 		t.Errorf("reserved for item %d = %d, want %d", breadID, reserved1, 2)
+	}
+	var n int
+	if err := s.pool.QueryRow(t.Context(), "SELECT count(*) FROM reservations").Scan(&n); err != nil {
+		t.Fatalf("count reservations: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("got %d reservations, want 1", n)
+	}
+}
+
+func TestCreateReservationRace(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
+
+	oatID := createItemWithStock(t, s, "OAT-1", 1)
+	var wg sync.WaitGroup
+	codes := make([]int, 10)
+	var count201, count409 int
+	var conns []*pgxpool.Conn
+	for range s.pool.Config().MaxConns {
+		c, err := s.pool.Acquire(t.Context())
+		if err != nil {
+			t.Fatalf("warm pool: %v", err)
+		}
+		conns = append(conns, c)
+	}
+	for _, c := range conns {
+		c.Release()
+	}
+	start := make(chan struct{})
+	for i := 0; i < 10; i++ {
+		wg.Go(func() {
+			<-start
+			body := fmt.Sprintf(`{"order_id":"ord-%d","items":[{"item_id":%d,"quantity":1}]}`, i, oatID)
+			rec := postReservation(t, s, body)
+			codes[i] = rec.Code
+		})
+	}
+	close(start)
+	wg.Wait()
+	for i := 0; i < 10; i++ {
+		if codes[i] == 201 || codes[i] == 409 {
+			if codes[i] == 201 {
+				count201++
+			} else {
+				count409++
+			}
+		} else {
+			t.Errorf("got code %v instead of 201 or 409", codes[i])
+		}
+	}
+	if count201 != 1 || count409 != 9 {
+		t.Fatalf("got %d 201s and %d 409s, codes = %v", count201, count409, codes)
+	}
+	onHand1, reserved1 := stockOf(t, s, oatID)
+	if onHand1 != 1 {
+		t.Errorf("on_hand for item %d = %d, want %d", oatID, onHand1, 1)
+	}
+	if reserved1 != 1 {
+		t.Errorf("reserved for item %d = %d, want %d", oatID, reserved1, 1)
 	}
 	var n int
 	if err := s.pool.QueryRow(t.Context(), "SELECT count(*) FROM reservations").Scan(&n); err != nil {
