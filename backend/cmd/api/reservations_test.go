@@ -153,7 +153,39 @@ func TestCreateReservationNotEnoughStock(t *testing.T) {
 	}
 }
 
-// func TestCreateReservationDuplicateOrder(t *testing.T) {
-// 	s := newTestServer(t)
+func TestCreateReservationDuplicateOrder(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
 
-// }
+	breadID := createItemWithStock(t, s, "BREAD-1", 5)
+	body := fmt.Sprintf(`{"order_id":"ord-1","items":[{"item_id":%d,"quantity":2}]}`, breadID)
+	rec := postReservation(t, s, body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201, body: %s", rec.Code, rec.Body)
+	}
+	rec = postReservation(t, s, body)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409, body: %s", rec.Code, rec.Body)
+	}
+	var got map[string]string
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if want := "reservation request already exists"; got["error"] != want {
+		t.Errorf("got error %q, want %q", got["error"], want)
+	}
+	onHand1, reserved1 := stockOf(t, s, breadID)
+	if onHand1 != 5 {
+		t.Errorf("on_hand for item %d = %d, want %d", breadID, onHand1, 5)
+	}
+	if reserved1 != 2 {
+		t.Errorf("reserved for item %d = %d, want %d", breadID, reserved1, 2)
+	}
+	var n int
+	if err := s.pool.QueryRow(t.Context(), "SELECT count(*) FROM reservations").Scan(&n); err != nil {
+		t.Fatalf("count reservations: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("got %d reservations, want 1", n)
+	}
+}
