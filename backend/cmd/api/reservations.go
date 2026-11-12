@@ -117,7 +117,7 @@ func (s *server) handleCreateReservation(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusCreated, res)
 }
 
-func (s *server) handleConfirmReservation(w http.ResponseWriter, r *http.Request) {
+func (s *server) finishReservation(w http.ResponseWriter, r *http.Request, newStatus, stockSQL string) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id must be a number"})
@@ -165,7 +165,7 @@ func (s *server) handleConfirmReservation(w http.ResponseWriter, r *http.Request
 		return
 	}
 	for _, line := range lines {
-		_, err = tx.Exec(ctx, `UPDATE stock SET on_hand = on_hand - $1, reserved = reserved - $1, updated_at = now() WHERE item_id = $2`, line.Quantity, line.ItemID)
+		_, err = tx.Exec(ctx, stockSQL, line.Quantity, line.ItemID)
 		if err != nil {
 			writeInternalError(w, err)
 			return
@@ -173,7 +173,7 @@ func (s *server) handleConfirmReservation(w http.ResponseWriter, r *http.Request
 	}
 	var res reservation
 	err = tx.QueryRow(ctx,
-		`UPDATE reservations SET status = 'confirmed', updated_at = now() WHERE id = $1 RETURNING id, order_id, status, created_at, updated_at`, id).Scan(&res.ID, &res.OrderID, &res.Status, &res.CreatedAt, &res.UpdatedAt)
+		`UPDATE reservations SET status = $2, updated_at = now() WHERE id = $1 RETURNING id, order_id, status, created_at, updated_at`, id, newStatus).Scan(&res.ID, &res.OrderID, &res.Status, &res.CreatedAt, &res.UpdatedAt)
 	if err != nil {
 		writeInternalError(w, err)
 		return
@@ -183,4 +183,13 @@ func (s *server) handleConfirmReservation(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *server) handleConfirmReservation(w http.ResponseWriter, r *http.Request) {
+	s.finishReservation(w, r, "confirmed",
+		`UPDATE stock SET on_hand = on_hand - $1, reserved = reserved - $1, updated_at = now() WHERE item_id = $2`)
+}
+func (s *server) handleReleaseReservation(w http.ResponseWriter, r *http.Request) {
+	s.finishReservation(w, r, "released",
+		`UPDATE stock SET reserved = reserved - $1, updated_at = now() WHERE item_id = $2`)
 }

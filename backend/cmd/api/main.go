@@ -61,6 +61,7 @@ func main() {
 	mux.HandleFunc("GET /items", s.handleListItems)
 	mux.HandleFunc("POST /reservations", s.handleCreateReservation)
 	mux.HandleFunc("POST /reservations/{id}/confirm", s.handleConfirmReservation)
+	mux.HandleFunc("POST /reservations/{id}/release", s.handleReleaseReservation)
 
 	srv := &http.Server{
 		Addr:              ":" + port,
