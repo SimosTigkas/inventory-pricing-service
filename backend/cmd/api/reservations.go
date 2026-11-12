@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -114,4 +115,72 @@ func (s *server) handleCreateReservation(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusCreated, res)
+}
+
+func (s *server) handleConfirmReservation(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id must be a number"})
+		return
+	}
+	ctx := r.Context()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	var status string
+	err = tx.QueryRow(ctx,
+		`SELECT status FROM reservations WHERE id = $1 FOR UPDATE`, id).Scan(&status)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("reservation %d not found", id)})
+			return
+		}
+		writeInternalError(w, err)
+		return
+	}
+	if status != "pending" {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("reservation %d is already %s", id, status)})
+		return
+	}
+	var lines []reservationLineRequest
+	rows, err := tx.Query(ctx, `SELECT item_id, quantity FROM reservation_lines WHERE reservation_id = $1 ORDER BY item_id`, id)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var l reservationLineRequest
+		if err := rows.Scan(&l.ItemID, &l.Quantity); err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		lines = append(lines, l)
+	}
+	if err := rows.Err(); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	for _, line := range lines {
+		_, err = tx.Exec(ctx, `UPDATE stock SET on_hand = on_hand - $1, reserved = reserved - $1, updated_at = now() WHERE item_id = $2`, line.Quantity, line.ItemID)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+	}
+	var res reservation
+	err = tx.QueryRow(ctx,
+		`UPDATE reservations SET status = 'confirmed', updated_at = now() WHERE id = $1 RETURNING id, order_id, status, created_at, updated_at`, id).Scan(&res.ID, &res.OrderID, &res.Status, &res.CreatedAt, &res.UpdatedAt)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
