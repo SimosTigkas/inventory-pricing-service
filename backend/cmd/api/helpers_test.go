@@ -116,3 +116,47 @@ func stockOf(t *testing.T, s *server, itemID int64) (onHand, reserved int) {
 	}
 	return onHand, reserved
 }
+
+func postReservationAction(t *testing.T, s *server, id, action string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequest("POST", "/reservations/"+id+"/"+action, nil)
+	req.SetPathValue("id", id)
+	rec := httptest.NewRecorder()
+	switch action {
+	case "confirm":
+		s.handleConfirmReservation(rec, req)
+	case "release":
+		s.handleReleaseReservation(rec, req)
+	default:
+		t.Fatalf("unknown action %q", action)
+	}
+	return rec
+}
+
+func createReservation(t *testing.T, s *server, orderID string, itemID int64, quantity int) int64 {
+	t.Helper()
+
+	body := fmt.Sprintf(`{"order_id":%q,"items":[{"item_id":%d,"quantity":%d}]}`, orderID, itemID, quantity)
+	rec := postReservation(t, s, body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create reservation %s: status %d, body %s", orderID, rec.Code, rec.Body)
+	}
+	var res reservation
+	if err := json.NewDecoder(rec.Body).Decode(&res); err != nil {
+		t.Fatalf("decode created reservation: %v", err)
+	}
+	return res.ID
+}
+
+func statusOf(t *testing.T, s *server, id int64) string {
+	t.Helper()
+
+	var status string
+	err := s.pool.QueryRow(context.Background(),
+		`SELECT status FROM reservations WHERE id = $1`, id).Scan(&status)
+	if err != nil {
+		t.Fatalf("read status for reservation %d: %v", id, err)
+	}
+	return status
+}
