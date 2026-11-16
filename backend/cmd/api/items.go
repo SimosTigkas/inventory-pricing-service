@@ -3,11 +3,13 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -166,4 +168,28 @@ func (s *server) handleListItems(w http.ResponseWriter, r *http.Request) {
 		resp.NextAfter = &last
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *server) handleGetItem(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id must be a number"})
+		return
+	}
+	var it itemWithStock
+	ctx := r.Context()
+	err = s.pool.QueryRow(ctx,
+		`SELECT items.id, items.sku, items.name, items.price_cents, items.created_at, items.updated_at, stock.on_hand, stock.reserved
+		FROM items JOIN stock ON stock.item_id = items.id
+		WHERE items.id = $1`, id).Scan(&it.ID, &it.SKU, &it.Name, &it.PriceCents, &it.CreatedAt, &it.UpdatedAt, &it.OnHand, &it.Reserved)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("item %d not found", id)})
+			return
+		}
+		writeInternalError(w, err)
+		return
+	}
+	it.Available = it.OnHand - it.Reserved
+	writeJSON(w, http.StatusOK, it)
 }
