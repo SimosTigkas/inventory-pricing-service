@@ -31,6 +31,12 @@ type createItemRequest struct {
 	PriceCents *int32 `json:"price_cents"`
 }
 
+type updateItemRequest struct {
+	Name       *string `json:"name"`
+	PriceCents *int32  `json:"price_cents"`
+	ChangedBy  string  `json:"changed_by"`
+}
+
 type itemWithStock struct {
 	item
 	OnHand    int32 `json:"on_hand"`
@@ -191,5 +197,90 @@ func (s *server) handleGetItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	it.Available = it.OnHand - it.Reserved
+	writeJSON(w, http.StatusOK, it)
+}
+
+func (s *server) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id must be a number"})
+		return
+	}
+	var req updateItemRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	if req.Name == nil && req.PriceCents == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name or price_cents is required"})
+		return
+	}
+	if req.Name != nil && *req.Name == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name must not be empty"})
+		return
+	}
+	if req.PriceCents != nil && *req.PriceCents < 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "price_cents should be non-negative"})
+		return
+	}
+	if req.PriceCents != nil && req.ChangedBy == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "changed_by is required for a price change"})
+		return
+	}
+	ctx := r.Context()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	var oldPrice int32
+	err = tx.QueryRow(ctx,
+		`SELECT price_cents FROM items WHERE id = $1 FOR UPDATE`, id).Scan(&oldPrice)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("item %d not found", id)})
+			return
+		}
+		writeInternalError(w, err)
+		return
+	}
+	if req.Name != nil {
+		_, err = tx.Exec(ctx, `UPDATE items SET name = $1, updated_at = now() WHERE id = $2`, *req.Name, id)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+	}
+	if req.PriceCents != nil && *req.PriceCents != oldPrice {
+		_, err = tx.Exec(ctx, `UPDATE items SET price_cents = $1, updated_at = now() WHERE id = $2`, *req.PriceCents, id)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO price_changes (item_id, old_price_cents, new_price_cents, changed_by) VALUES ($1, $2, $3, $4)`, id, oldPrice, *req.PriceCents, req.ChangedBy)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+	}
+	var it itemWithStock
+	err = tx.QueryRow(ctx,
+		`SELECT items.id, items.sku, items.name, items.price_cents, items.created_at, items.updated_at, stock.on_hand, stock.reserved
+		FROM items JOIN stock ON stock.item_id = items.id
+		WHERE items.id = $1`, id).Scan(&it.ID, &it.SKU, &it.Name, &it.PriceCents, &it.CreatedAt, &it.UpdatedAt, &it.OnHand, &it.Reserved)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("item %d not found", id)})
+			return
+		}
+		writeInternalError(w, err)
+		return
+	}
+	it.Available = it.OnHand - it.Reserved
+	if err := tx.Commit(ctx); err != nil {
+		writeInternalError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, it)
 }
