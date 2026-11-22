@@ -55,7 +55,7 @@ func newTestServer(t *testing.T) *server {
 func resetDB(t *testing.T, s *server) {
 	t.Helper()
 
-	_, err := s.pool.Exec(context.Background(), `TRUNCATE items, reservations RESTART IDENTITY CASCADE`)
+	_, err := s.pool.Exec(context.Background(), `TRUNCATE items, reservations, price_changes RESTART IDENTITY CASCADE`)
 	if err != nil {
 		t.Fatalf("reset database: %v", err)
 	}
@@ -159,4 +159,44 @@ func statusOf(t *testing.T, s *server, id int64) string {
 		t.Fatalf("read status for reservation %d: %v", id, err)
 	}
 	return status
+}
+
+func patchItem(t *testing.T, s *server, id, body string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequest("PATCH", "/items/"+id, strings.NewReader(body))
+	req.SetPathValue("id", id)
+	rec := httptest.NewRecorder()
+	s.handleUpdateItem(rec, req)
+	return rec
+}
+
+type priceChange struct {
+	OldPriceCents int32
+	NewPriceCents int32
+	ChangedBy     string
+}
+
+func priceChangesOf(t *testing.T, s *server, itemID int64) []priceChange {
+	t.Helper()
+
+	rows, err := s.pool.Query(context.Background(),
+		`SELECT old_price_cents, new_price_cents, changed_by FROM price_changes WHERE item_id = $1 ORDER BY id`, itemID)
+	if err != nil {
+		t.Fatalf("query price changes for item %d: %v", itemID, err)
+	}
+	defer rows.Close()
+
+	var changes []priceChange
+	for rows.Next() {
+		var c priceChange
+		if err := rows.Scan(&c.OldPriceCents, &c.NewPriceCents, &c.ChangedBy); err != nil {
+			t.Fatalf("scan price change: %v", err)
+		}
+		changes = append(changes, c)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read price changes: %v", err)
+	}
+	return changes
 }

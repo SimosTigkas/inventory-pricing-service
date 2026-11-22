@@ -212,3 +212,112 @@ func TestListItemsAvailable(t *testing.T) {
 		t.Errorf("available: got %d, want 7", got.Available)
 	}
 }
+
+func TestUpdateItemValidation(t *testing.T) {
+	s := newTestServer(t)
+
+	tests := []struct {
+		name       string
+		id         string
+		body       string
+		wantStatus int
+		wantError  string
+	}{
+		{"malformed JSON", "1", `not a JSON`, 400, "invalid request body"},
+		{"empty body", "1", `{}`, 400, "name or price_cents is required"},
+		{"empty name", "1", `{"name":"", "price_cents":410, "changed_by":"Simos"}`, 400, "name must not be empty"},
+		{"missing changed_by", "1", `{"name":"cheesecake", "price_cents":250}`, 400, "changed_by is required for a price change"},
+		{"negative price", "1", `{"name":"oat-milk", "price_cents":-320, "changed_by":"Simos"}`, 400, "price_cents should be non-negative"},
+		{"malformed id", "abc", `{"name":"soft-cookie", "price_cents":220, "changed_by":"Anna"}`, 400, "id must be a number"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resetDB(t, s)
+			rec := patchItem(t, s, tt.id, tt.body)
+			if rec.Code != tt.wantStatus {
+				t.Errorf("got status %d, want %d", rec.Code, tt.wantStatus)
+			}
+			var got map[string]string
+			if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+				t.Fatalf("decode body: %v", err)
+			}
+			if got["error"] != tt.wantError {
+				t.Errorf("got error %q, want %q", got["error"], tt.wantError)
+			}
+		})
+	}
+}
+
+func TestUpdateItemPrice(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
+
+	itemID := createItemWithStock(t, s, "OAT-MILK", 3)
+	rec := patchItem(t, s, fmt.Sprint(itemID), `{"price_cents":250,"changed_by":"anna"}`)
+	if rec.Code != 200 {
+		t.Fatalf("got status %d, want %d", rec.Code, 200)
+	}
+	var it itemWithStock
+	if err := json.NewDecoder(rec.Body).Decode(&it); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if it.PriceCents != 250 {
+		t.Fatalf("price_cents: %d, want 250", it.PriceCents)
+	}
+	changes := priceChangesOf(t, s, itemID)
+	if len(changes) != 1 {
+		t.Fatalf("got %d price changes, want 1", len(changes))
+	}
+	want := priceChange{OldPriceCents: 100, NewPriceCents: 250, ChangedBy: "anna"}
+	if changes[0] != want {
+		t.Fatalf("got: %+v, want: %v", changes, want)
+	}
+}
+
+func TestUpdateItemSamePrice(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
+
+	itemID := createItemWithStock(t, s, "OAT-MILK", 3)
+	rec := patchItem(t, s, fmt.Sprint(itemID), `{"price_cents":100,"changed_by":"anna"}`)
+	if rec.Code != 200 {
+		t.Fatalf("got status %d, want %d", rec.Code, 200)
+	}
+	var it itemWithStock
+	if err := json.NewDecoder(rec.Body).Decode(&it); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if it.PriceCents != 100 {
+		t.Fatalf("price_cents: %d, want 100", it.PriceCents)
+	}
+	changes := priceChangesOf(t, s, itemID)
+	if len(changes) != 0 {
+		t.Fatalf("got %d price changes, want 0", len(changes))
+	}
+}
+
+func TestUpdateItemName(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
+
+	itemID := createItemWithStock(t, s, "OAT-MILK", 3)
+	rec := patchItem(t, s, fmt.Sprint(itemID), `{"name":"Oat Milk 1L"}`)
+	if rec.Code != 200 {
+		t.Fatalf("got status %d, want %d", rec.Code, 200)
+	}
+	var it itemWithStock
+	if err := json.NewDecoder(rec.Body).Decode(&it); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if it.Name != "Oat Milk 1L" {
+		t.Fatalf("got name: %q, want Oat Milk 1L", it.Name)
+	}
+	if it.PriceCents != 100 {
+		t.Fatalf("price_cents: %d, want 100", it.PriceCents)
+	}
+	changes := priceChangesOf(t, s, itemID)
+	if len(changes) != 0 {
+		t.Fatalf("got %d price changes, want 0", len(changes))
+	}
+}
