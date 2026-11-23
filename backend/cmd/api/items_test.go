@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestCreateItem(t *testing.T) {
@@ -319,5 +322,73 @@ func TestUpdateItemName(t *testing.T) {
 	changes := priceChangesOf(t, s, itemID)
 	if len(changes) != 0 {
 		t.Fatalf("got %d price changes, want 0", len(changes))
+	}
+}
+
+func TestUpdateItemNotFound(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
+
+	rec := patchItem(t, s, "999999", `{"price_cents":100,"changed_by":"anna"}`)
+	if rec.Code != 404 {
+		t.Fatalf("got status %d, want 404", rec.Code)
+	}
+	var got map[string]string
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if want := "item 999999 not found"; got["error"] != want {
+		t.Errorf("got error %q, want %q", got["error"], want)
+	}
+}
+
+func TestUpdateItemPriceRace(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
+
+	oatID := createItemWithStock(t, s, "OAT-1", 5)
+	var wg sync.WaitGroup
+	var conns []*pgxpool.Conn
+	for range s.pool.Config().MaxConns {
+		c, err := s.pool.Acquire(t.Context())
+		if err != nil {
+			t.Fatalf("warm pool: %v", err)
+		}
+		conns = append(conns, c)
+	}
+	for _, c := range conns {
+		c.Release()
+	}
+	start := make(chan struct{})
+	for i := 0; i < 10; i++ {
+		wg.Go(func() {
+			<-start
+			body := fmt.Sprintf(`{"price_cents":%d,"changed_by":"user-%d"}`, 101+i, i)
+			rec := patchItem(t, s, fmt.Sprint(oatID), body)
+			if rec.Code != 200 {
+				t.Errorf("got code %d, want 200", rec.Code)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	changes := priceChangesOf(t, s, oatID)
+	if len(changes) != 10 {
+		t.Fatalf("got %d price changes, want 10", len(changes))
+	}
+	if changes[0].OldPriceCents != 100 {
+		t.Errorf("row 0 old price = %d, want 100", changes[0].OldPriceCents)
+	}
+	for i := 1; i < len(changes); i++ {
+		if changes[i].OldPriceCents != changes[i-1].NewPriceCents {
+			t.Errorf("row %d old price = %d, want row %d new price %d; rows = %+v", i, changes[i].OldPriceCents, i-1, changes[i-1].NewPriceCents, changes)
+		}
+	}
+	var price int32
+	if err := s.pool.QueryRow(t.Context(), `SELECT price_cents FROM items WHERE id = $1`, oatID).Scan(&price); err != nil {
+		t.Fatalf("read item price: %v", err)
+	}
+	if last := changes[len(changes)-1].NewPriceCents; price != last {
+		t.Errorf("item price = %d, want last audit row's new price %d", price, last)
 	}
 }
