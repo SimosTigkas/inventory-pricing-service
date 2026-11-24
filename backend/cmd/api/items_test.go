@@ -392,3 +392,92 @@ func TestUpdateItemPriceRace(t *testing.T) {
 		t.Errorf("item price = %d, want last audit row's new price %d", price, last)
 	}
 }
+
+func TestAdjustStockRestock(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
+
+	oatID := createItemWithStock(t, s, "OAT-1", 5)
+	rec := adjustStock(t, s, fmt.Sprint(oatID), `{"delta":10}`)
+	if rec.Code != 200 {
+		t.Fatalf("got code %d, want 200; body %s", rec.Code, rec.Body)
+	}
+	var it itemWithStock
+	if err := json.NewDecoder(rec.Body).Decode(&it); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if it.OnHand != 15 {
+		t.Errorf("on_hand for item %d = %d, want %d", oatID, it.OnHand, 15)
+	}
+	if it.Available != 15 {
+		t.Errorf("available for item %d = %d, want %d", oatID, it.Available, 15)
+	}
+	onHandRes, reservedRes := stockOf(t, s, oatID)
+	if onHandRes != 15 {
+		t.Errorf("db on_hand = %d, want 15", onHandRes)
+	}
+	if reservedRes != 0 {
+		t.Errorf("db reserved = %d, want 0", reservedRes)
+	}
+}
+
+func TestAdjustStockNotEnough(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
+
+	oatID := createItemWithStock(t, s, "OAT-1", 10)
+	order1 := createReservation(t, s, "ord-1", oatID, 8)
+	rec := adjustStock(t, s, fmt.Sprint(oatID), `{"delta":-5}`)
+	if rec.Code != 409 {
+		t.Fatalf("got code %d, want 409; body %s", rec.Code, rec.Body)
+	}
+	var got map[string]string
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if want := fmt.Sprintf("only %d units can be removed from item %d", 2, oatID); got["error"] != want {
+		t.Errorf("got error %q, want %q", got["error"], want)
+	}
+	if got := statusOf(t, s, order1); got != "pending" {
+		t.Errorf("reservation status = %q, want %q", got, "pending")
+	}
+	onHandRes, reservedRes := stockOf(t, s, oatID)
+	if onHandRes != 10 {
+		t.Errorf("db on_hand = %d, want 10", onHandRes)
+	}
+	if reservedRes != 8 {
+		t.Errorf("db reserved = %d, want 8", reservedRes)
+	}
+}
+
+func TestAdjustStockBoundary(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
+
+	oatID := createItemWithStock(t, s, "OAT-1", 10)
+	order1 := createReservation(t, s, "ord-1", oatID, 8)
+	rec := adjustStock(t, s, fmt.Sprint(oatID), `{"delta":-2}`)
+	if rec.Code != 200 {
+		t.Fatalf("got code %d, want 200; body %s", rec.Code, rec.Body)
+	}
+	var it itemWithStock
+	if err := json.NewDecoder(rec.Body).Decode(&it); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if it.OnHand != 8 {
+		t.Errorf("on_hand for item %d = %d, want %d", oatID, it.OnHand, 8)
+	}
+	if it.Available != 0 {
+		t.Errorf("available for item %d = %d, want %d", oatID, it.Available, 0)
+	}
+	if got := statusOf(t, s, order1); got != "pending" {
+		t.Errorf("reservation status = %q, want %q", got, "pending")
+	}
+	onHandRes, reservedRes := stockOf(t, s, oatID)
+	if onHandRes != 8 {
+		t.Errorf("db on_hand = %d, want 8", onHandRes)
+	}
+	if reservedRes != 8 {
+		t.Errorf("db reserved = %d, want 8", reservedRes)
+	}
+}

@@ -200,3 +200,13 @@ func priceChangesOf(t *testing.T, s *server, itemID int64) []priceChange {
 	}
 	return changes
 }
+
+func adjustStock(t *testing.T, s *server, id, body string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequest("POST", "/items/"+id+"/stock-adjustments", strings.NewReader(body))
+	req.SetPathValue("id", id)
+	rec := httptest.NewRecorder()
+	s.handleAdjustStock(rec, req)
+	return rec
+}
