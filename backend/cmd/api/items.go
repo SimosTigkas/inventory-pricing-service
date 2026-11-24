@@ -49,6 +49,10 @@ type listItemsResponse struct {
 	NextAfter *int64          `json:"next_after"`
 }
 
+type adjustStockRequest struct {
+	Delta int32 `json:"delta"`
+}
+
 func writeInternalError(w http.ResponseWriter, err error) {
 	log.Printf("internal error: %v", err)
 	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal server error"})
@@ -265,6 +269,68 @@ func (s *server) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var it itemWithStock
+	err = tx.QueryRow(ctx,
+		`SELECT items.id, items.sku, items.name, items.price_cents, items.created_at, items.updated_at, stock.on_hand, stock.reserved
+		FROM items JOIN stock ON stock.item_id = items.id
+		WHERE items.id = $1`, id).Scan(&it.ID, &it.SKU, &it.Name, &it.PriceCents, &it.CreatedAt, &it.UpdatedAt, &it.OnHand, &it.Reserved)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("item %d not found", id)})
+			return
+		}
+		writeInternalError(w, err)
+		return
+	}
+	it.Available = it.OnHand - it.Reserved
+	if err := tx.Commit(ctx); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, it)
+}
+
+func (s *server) handleAdjustStock(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id must be a number"})
+		return
+	}
+	var req adjustStockRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	if req.Delta == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "delta must not be zero"})
+		return
+	}
+	ctx := r.Context()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	var onHand, reserved int32
+	err = tx.QueryRow(ctx, "SELECT on_hand, reserved FROM stock WHERE item_id = $1 FOR UPDATE", id).Scan(&onHand, &reserved)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("item %d not found", id)})
+			return
+		}
+		writeInternalError(w, err)
+		return
+	}
+	if onHand+req.Delta < reserved {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("only %d units can be removed from item %d", onHand-reserved, id)})
+		return
+	}
+	var it itemWithStock
+	_, err = tx.Exec(ctx, `UPDATE stock SET on_hand = on_hand + $1, updated_at = now() WHERE item_id = $2`, req.Delta, id)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
 	err = tx.QueryRow(ctx,
 		`SELECT items.id, items.sku, items.name, items.price_cents, items.created_at, items.updated_at, stock.on_hand, stock.reserved
 		FROM items JOIN stock ON stock.item_id = items.id
