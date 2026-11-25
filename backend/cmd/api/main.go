@@ -65,6 +65,7 @@ func main() {
 	mux.HandleFunc("GET /items/{id}", s.handleGetItem)
 	mux.HandleFunc("PATCH /items/{id}", s.handleUpdateItem)
 	mux.HandleFunc("POST /items/{id}/stock-adjustments", s.handleAdjustStock)
+	mux.HandleFunc("GET /items/{id}/price-history", s.handleGetPriceHistory)
 
 	srv := &http.Server{
 		Addr:              ":" + port,

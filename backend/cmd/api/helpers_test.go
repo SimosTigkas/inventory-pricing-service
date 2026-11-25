@@ -210,3 +210,13 @@ func adjustStock(t *testing.T, s *server, id, body string) *httptest.ResponseRec
 	s.handleAdjustStock(rec, req)
 	return rec
 }
+
+func getPriceHistory(t *testing.T, s *server, id string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequest("GET", "/items/"+id+"/price-history", nil)
+	req.SetPathValue("id", id)
+	rec := httptest.NewRecorder()
+	s.handleGetPriceHistory(rec, req)
+	return rec
+}

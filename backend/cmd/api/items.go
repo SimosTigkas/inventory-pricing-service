@@ -53,6 +53,14 @@ type adjustStockRequest struct {
 	Delta int32 `json:"delta"`
 }
 
+type priceChangeResponse struct {
+	ID            int64     `json:"id"`
+	OldPriceCents int32     `json:"old_price_cents"`
+	NewPriceCents int32     `json:"new_price_cents"`
+	ChangedBy     string    `json:"changed_by"`
+	ChangedAt     time.Time `json:"changed_at"`
+}
+
 func writeInternalError(w http.ResponseWriter, err error) {
 	log.Printf("internal error: %v", err)
 	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal server error"})
@@ -349,4 +357,50 @@ func (s *server) handleAdjustStock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, it)
+}
+
+func (s *server) handleGetPriceHistory(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id must be a number"})
+		return
+	}
+	var exists int
+	ctx := r.Context()
+	err = s.pool.QueryRow(ctx, "SELECT 1 FROM items WHERE id = $1", id).Scan(&exists)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("item %d not found", id)})
+			return
+		}
+		writeInternalError(w, err)
+		return
+	}
+	rows, err := s.pool.Query(ctx, `
+	SELECT id, old_price_cents, new_price_cents, changed_by, changed_at
+	FROM price_changes
+	WHERE item_id = $1
+	ORDER BY changed_at DESC, id DESC`, id)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	defer rows.Close()
+	changes := []priceChangeResponse{}
+	for rows.Next() {
+		var c priceChangeResponse
+		err = rows.Scan(
+			&c.ID, &c.OldPriceCents, &c.NewPriceCents, &c.ChangedBy, &c.ChangedAt,
+		)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		changes = append(changes, c)
+	}
+	if err := rows.Err(); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, changes)
 }

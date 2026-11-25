@@ -516,3 +516,39 @@ func TestAdjustStockValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestGetPriceHistory(t *testing.T) {
+	s := newTestServer(t)
+	resetDB(t, s)
+
+	itemID := createItemWithStock(t, s, "OAT-MILK", 3)
+	rec := patchItem(t, s, fmt.Sprint(itemID), `{"price_cents":250,"changed_by":"anna"}`)
+	if rec.Code != 200 {
+		t.Fatalf("got status %d, want %d", rec.Code, 200)
+	}
+	rec = patchItem(t, s, fmt.Sprint(itemID), `{"price_cents":300,"changed_by":"ben"}`)
+	if rec.Code != 200 {
+		t.Fatalf("got status %d, want %d", rec.Code, 200)
+	}
+	rec = getPriceHistory(t, s, fmt.Sprint(itemID))
+	if rec.Code != 200 {
+		t.Fatalf("got status %d, want %d", rec.Code, 200)
+	}
+	var res []priceChangeResponse
+	if err := json.NewDecoder(rec.Body).Decode(&res); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(res) != 2 {
+		t.Fatalf("got %d price changes, want 2", len(res))
+	}
+	want := []priceChange{
+		{OldPriceCents: 250, NewPriceCents: 300, ChangedBy: "ben"},
+		{OldPriceCents: 100, NewPriceCents: 250, ChangedBy: "anna"},
+	}
+	for i, w := range want {
+		got := priceChange{OldPriceCents: res[i].OldPriceCents, NewPriceCents: res[i].NewPriceCents, ChangedBy: res[i].ChangedBy}
+		if got != w {
+			t.Errorf("row %d = %+v, want %+v", i, got, w)
+		}
+	}
+}
