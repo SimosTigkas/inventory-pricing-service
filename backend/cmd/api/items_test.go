@@ -481,3 +481,38 @@ func TestAdjustStockBoundary(t *testing.T) {
 		t.Errorf("db reserved = %d, want 8", reservedRes)
 	}
 }
+
+func TestAdjustStockValidation(t *testing.T) {
+	s := newTestServer(t)
+
+	tests := []struct {
+		name       string
+		id         string
+		body       string
+		wantStatus int
+		wantError  string
+	}{
+		{"malformed JSON", "1", `{"delta":`, 400, "invalid request body"},
+		{"empty body", "1", `{}`, 400, "delta must not be zero"},
+		{"zero delta", "1", `{"delta":0}`, 400, "delta must not be zero"},
+		{"malformed id", "abc", `{"delta":1}`, 400, "id must be a number"},
+		{"unknown item", "999999", `{"delta":1}`, 404, "item 999999 not found"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resetDB(t, s)
+			rec := adjustStock(t, s, tt.id, tt.body)
+			if rec.Code != tt.wantStatus {
+				t.Errorf("got status %d, want %d", rec.Code, tt.wantStatus)
+			}
+			var got map[string]string
+			if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+				t.Fatalf("decode body: %v", err)
+			}
+			if got["error"] != tt.wantError {
+				t.Errorf("got error %q, want %q", got["error"], tt.wantError)
+			}
+		})
+	}
+}
