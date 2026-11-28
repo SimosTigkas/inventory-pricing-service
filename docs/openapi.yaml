@@ -1,0 +1,573 @@
+openapi: 3.1.0
+info:
+  title: inventory-pricing-service
+  version: 0.1.0
+  description: >
+    Items, stock levels and price changes for one merchant.
+    The source of truth for stock: orders reserve units here, and a
+    reservation is later confirmed (delivered) or released (cancelled).
+    Prices are integer cents. Every error response has the shape {"error": "..."}.
+servers:
+  - url: http://localhost:8080
+
+paths:
+  /health:
+    get:
+      summary: Check that the API and its database are up
+      operationId: getHealth
+      responses:
+        "200":
+          description: The API is running and the database answered a ping within 2 seconds.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+              example:
+                status: ok
+        "503":
+          description: The API is running and the database ping failed or took longer than 2 seconds.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [unavailable]
+              example:
+                status: unavailable
+  /items/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ItemId"
+    get:
+      summary: Get one item with its stock
+      operationId: getItem
+      responses:
+        "200":
+          description: The item, with available = on_hand - reserved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemWithStock"
+        "400":
+          $ref: "#/components/responses/BadId"
+        "404":
+          $ref: "#/components/responses/ItemNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      summary: Change an item's name and/or price
+      description: >
+        Changes only the fields sent. At least one of name or price_cents is required.
+        A price change also needs changed_by and writes one price-history row in the
+        same transaction. Sending the current price is a no-op (200, no history row).
+      operationId: updateItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                price_cents:
+                  type: integer
+                  format: int32
+                  minimum: 0
+                changed_by:
+                  type: string
+                  minLength: 1
+                  description: Who made the change. Required when price_cents is sent.
+            example:
+              price_cents: 480
+              changed_by: anna
+      responses:
+        "200":
+          description: The updated item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemWithStock"
+        "400":
+          description: >
+            Bad id or invalid input. Messages: "id must be a number", "invalid request body",
+            "name or price_cents is required", "name must not be empty",
+            "price_cents must not be negative", "changed_by is required for a price change".
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: changed_by is required for a price change
+        "404":
+          $ref: "#/components/responses/ItemNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /items/{id}/stock-adjustments:
+    parameters:
+      - $ref: "#/components/parameters/ItemId"
+    post:
+      summary: Restock (positive delta) or remove units (negative delta)
+      operationId: adjustStock
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [delta]
+              properties:
+                delta:
+                  type: integer
+                  format: int32
+                  description: delta must not be zero
+                  example: -3
+      responses:
+        "200":
+          description: The updated item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemWithStock"
+        "400":
+          description: >
+            Bad id or invalid input. Messages: "id must be a number", "invalid request body", "delta must not be zero".
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: delta must not be zero
+        "404":
+          $ref: "#/components/responses/ItemNotFound"
+        "409":
+          description: >
+             Removing that many units would leave on_hand below reserved (units held by pending reservations).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: only 2 units can be removed from item 1
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /items/{id}/price-history:
+    parameters:
+      - $ref: "#/components/parameters/ItemId"
+    get:
+      summary: Get the list of price changes of an item
+      operationId: getPriceHistory
+      responses:
+        "200":
+          description: >
+            The item's price changes, newest first. An empty array if the price has never changed.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PriceChange"
+        "400":
+          $ref: "#/components/responses/BadId"
+        "404":
+          $ref: "#/components/responses/ItemNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /items:
+    post:
+      summary: Create an item (its stock starts at 0)
+      operationId: createItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sku, name, price_cents]
+              properties:
+                sku:
+                  type: string
+                  minLength: 1
+                  description: Unique stock-keeping unit.
+                  example: CHEESECAKE
+                name:
+                  type: string
+                  minLength: 1
+                  example: Cheesecake
+                price_cents:
+                  type: integer
+                  format: int32
+                  minimum: 0
+                  description: Base price in cents (450 = 4.50).
+                  example: 450
+      responses:
+        "201":
+          description: The created item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+        "400":
+          description: >
+            Invalid input. Messages: "invalid request body", "sku is required", "name is required", "price_cents is required", "price_cents must not be negative".
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: price_cents must not be negative
+        "409":
+          description: >
+            An item with this SKU already exists (SKUs are unique). Messages: "SKU already exists".
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: SKU already exists
+        "500":
+          $ref: "#/components/responses/InternalError"
+    get:
+      summary: List items with their stock (paginated)
+      operationId: listItems
+      parameters:
+        - name: limit
+          in: query
+          description: Page size.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: after
+          in: query
+          description: Return only items with an id greater than this (the previous page's next_after)
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+      responses:
+        "200":
+          description: One page of items with their stock, ordered by id.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_after]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ItemWithStock"
+                  next_after:
+                    type: [integer, "null"]
+                    format: int64
+                    description: >
+                      The id of the last item on this page. Send it as after to get the next page. null when this page has fewer than limit items. If the last page is exactly full, next_after is still set and the next call returns an empty items list.
+              example:
+                items:
+                  - id: 1
+                    sku: CHEESECAKE
+                    name: Cheesecake
+                    price_cents: 450
+                    created_at: "2026-11-27T09:00:00Z"
+                    updated_at: "2026-11-27T09:00:00Z"
+                    on_hand: 10
+                    reserved: 2
+                    available: 8
+                next_after: null
+        "400":
+          description: >
+            Invalid input. Messages: "limit must be between 1 and 100", "after must be a non-negative integer".
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: limit must be between 1 and 100
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /reservations:
+    post:
+      summary: Create a reservation
+      operationId: createReservation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id, items]
+              properties:
+                order_id:
+                  type: string
+                  minLength: 1
+                  description: The caller's order id. Unique, so the same order can't reserve twice.
+                items:
+                  type: array
+                  minItems: 1
+                  description: One line per item. An item may appear only once.
+                  items:
+                    type: object
+                    required: [item_id, quantity]
+                    properties:
+                      item_id:
+                        type: integer
+                        format: int64
+                      quantity:
+                        type: integer
+                        format: int32
+                        minimum: 1
+            example:
+              order_id: order-1001
+              items:
+                - item_id: 1
+                  quantity: 2
+                - item_id: 3
+                  quantity: 1
+      responses:
+        "201":
+          description: The created reservation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+        "400":
+          description: >
+            Invalid input. Messages: "invalid request body","order_id is required", "items are required","quantity for item {item_id} must be positive", "item {item_id} appears more than once".
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: item 1 appears more than once
+        "404":
+          $ref: "#/components/responses/ItemNotFound"
+        "409":
+          description: >
+            Not enough available stock for one of the items, or a reservation for this order_id already exists. Messages: "not enough stock for item {item_id}", "reservation request already exists".
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: not enough stock for item 1
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /reservations/{id}/confirm:
+    parameters:
+      - $ref: "#/components/parameters/ReservationId"
+    post:
+      summary: Confirm a reservation
+      operationId: confirmReservation
+      responses:
+        "200":
+          description: The confirmed reservation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+        "400":
+          $ref: "#/components/responses/BadId"
+        "404":
+          description: No reservation has this id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: reservation 42 not found
+        "409":
+          description: >
+            The reservation is no longer pending. Message: "reservation {id} is already {status}".
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: reservation 42 is already released
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /reservations/{id}/release:
+    parameters:
+      - $ref: "#/components/parameters/ReservationId"
+    post:
+      summary: Release a reservation
+      operationId: releaseReservation
+      responses:
+        "200":
+          description: The released reservation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+        "400":
+          $ref: "#/components/responses/BadId"
+        "404":
+          description: No reservation has this id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: reservation 42 not found
+        "409":
+          description: >
+            The reservation is no longer pending. Message: "reservation {id} is already {status}".
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: reservation 42 is already released
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  parameters:
+    ItemId:
+      name: id
+      in: path
+      required: true
+      description: The item's numeric id.
+      schema:
+        type: integer
+        format: int64
+    ReservationId:
+      name: id
+      in: path
+      required: true
+      description: The reservation's numeric id.
+      schema:
+        type: integer
+        format: int64
+
+  schemas:
+    Item:
+      type: object
+      required: [id, sku, name, price_cents, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        sku:
+          type: string
+          description: Unique stock-keeping unit, e.g. OAT-MILK-1L.
+        name:
+          type: string
+        price_cents:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Base price in cents (450 = 4.50).
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+          description: When the name or price last changed (not the stock).
+
+    ItemWithStock:
+      allOf:
+        - $ref: "#/components/schemas/Item"
+        - type: object
+          required: [on_hand, reserved, available]
+          properties:
+            on_hand:
+              type: integer
+              format: int32
+              minimum: 0
+              description: Units physically in stock.
+            reserved:
+              type: integer
+              format: int32
+              minimum: 0
+              description: Units held for pending reservations (never more than on_hand).
+            available:
+              type: integer
+              format: int32
+              minimum: 0
+              description: on_hand - reserved, computed by the API.
+
+    PriceChange:
+      type: object
+      required: [id, old_price_cents, new_price_cents, changed_by, changed_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        old_price_cents:
+          type: integer
+          format: int32
+          minimum: 0
+        new_price_cents:
+          type: integer
+          format: int32
+          minimum: 0
+        changed_by:
+          type: string
+        changed_at:
+          type: string
+          format: date-time
+
+    Reservation:
+      type: object
+      required: [id, order_id, status, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        order_id:
+          type: string
+          description: The caller's order id; unique, so retrying the same order is refused with 409.
+        status:
+          type: string
+          enum: [pending, confirmed, released]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+
+  responses:
+    BadId:
+      description: The id in the path is not a number.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: id must be a number
+    ItemNotFound:
+      description: No item has this id.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: item 999999 not found
+    InternalError:
+      description: An unexpected server or database error. Details are only logged, never returned.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: internal server error
