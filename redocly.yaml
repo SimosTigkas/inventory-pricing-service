@@ -1,0 +1,8 @@
+extends:
+  - recommended
+
+rules:
+  # No auth by design: one merchant, no logins (docs/design.md, Scope).
+  security-defined: off
+  # The API runs locally with docker compose, so localhost:8080 is the real server.
+  no-server-example.com: off

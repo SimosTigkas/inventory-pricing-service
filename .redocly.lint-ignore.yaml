@@ -1,0 +1,4 @@
+# GET /health takes no input, so it can't return a 4xx. Every other operation is still checked.
+docs/openapi.yaml:
+  operation-4xx-response:
+    - "#/paths/~1health/get/responses"
