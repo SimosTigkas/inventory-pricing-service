@@ -232,7 +232,7 @@ func (s *server) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.PriceCents != nil && *req.PriceCents < 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "price_cents should be non-negative"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "price_cents must not be negative"})
 		return
 	}
 	if req.PriceCents != nil && req.ChangedBy == "" {

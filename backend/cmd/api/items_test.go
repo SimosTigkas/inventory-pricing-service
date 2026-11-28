@@ -230,7 +230,7 @@ func TestUpdateItemValidation(t *testing.T) {
 		{"empty body", "1", `{}`, 400, "name or price_cents is required"},
 		{"empty name", "1", `{"name":"", "price_cents":410, "changed_by":"Simos"}`, 400, "name must not be empty"},
 		{"missing changed_by", "1", `{"name":"cheesecake", "price_cents":250}`, 400, "changed_by is required for a price change"},
-		{"negative price", "1", `{"name":"oat-milk", "price_cents":-320, "changed_by":"Simos"}`, 400, "price_cents should be non-negative"},
+		{"negative price", "1", `{"name":"oat-milk", "price_cents":-320, "changed_by":"Simos"}`, 400, "price_cents must not be negative"},
 		{"malformed id", "abc", `{"name":"soft-cookie", "price_cents":220, "changed_by":"Anna"}`, 400, "id must be a number"},
 	}
 
