@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ListItemsResponse } from '../types'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { formatPrice } from '../format'
 import './ItemsPage.css'
 
@@ -9,7 +9,8 @@ function ItemsPage() {
   const [data, setData] = useState<ListItemsResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState<boolean>(true)
-  const [after, setAfter] = useState<number | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const after = searchParams.get('after')
   
   useEffect(() => {
   const controller = new AbortController()
@@ -68,7 +69,7 @@ function ItemsPage() {
     </table>
     </div>
     {data?.next_after != null && (
-      <button onClick={() => setAfter(data.next_after)}>Next</button>
+      <button onClick={() => setSearchParams({ after: String(data.next_after) })}>Next</button>
     )}
   </div>
 )
