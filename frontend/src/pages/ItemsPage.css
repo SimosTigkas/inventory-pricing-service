@@ -63,3 +63,9 @@
   font-size: 13px;
   font-weight: 500;
 }
+
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-md);
+}

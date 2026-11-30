@@ -1,0 +1,107 @@
+.detail h1 {
+  margin: var(--space-sm) 0 var(--space-lg);
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+.back-link {
+  color: var(--color-accent);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.back-link:hover {
+  text-decoration: underline;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-md);
+  margin: 0 0 var(--space-xl);
+}
+
+.stats > div {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--space-md);
+}
+
+.stats dt {
+  font-size: 13px;
+  color: var(--color-muted-foreground);
+}
+
+.stats dd {
+  margin: var(--space-xs) 0 0;
+  font-size: 20px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.forms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-md);
+  margin-bottom: var(--space-xl);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--space-lg);
+}
+
+.card h2 {
+  margin: 0 0 var(--space-xs);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+.card label {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.card input {
+  font: inherit;
+  font-size: 16px;
+  padding: var(--space-sm) 12px;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-foreground);
+}
+
+.form-error {
+  margin: 0;
+  color: var(--color-destructive-text);
+  font-size: 14px;
+}
+
+.card button,
+.pager button {
+  align-self: flex-start;
+  margin-top: var(--space-xs);
+  font: inherit;
+  font-weight: 500;
+  padding: var(--space-sm) var(--space-md);
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  cursor: pointer;
+  transition: background-color var(--transition);
+}
+
+.card button:hover,
+.pager button:hover {
+  background: #065f46;
+}

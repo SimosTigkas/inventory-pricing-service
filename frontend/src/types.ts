@@ -17,3 +17,11 @@ export interface ListItemsResponse {
     items: ItemWithStock[]
     next_after: number | null
 }
+
+export interface PriceChange {
+    id: number
+    old_price_cents: number
+    new_price_cents: number
+    changed_by: string
+    changed_at: string
+}

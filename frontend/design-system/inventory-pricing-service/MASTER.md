@@ -21,9 +21,9 @@ All contrast ratios below were measured with the WCAG 2.x formula. The targets a
 
 | Token | Hex | Use | Contrast |
 | --- | --- | --- | --- |
-| `--color-background` | `#F8FAFC` | Page background | n/a |
-| `--color-surface` | `#FFFFFF` | Cards, table background | 1.05:1 vs page, so surfaces get a border |
-| `--color-foreground` | `#0F172A` | Body text | 17.9:1 on surface, 17.1:1 on page |
+| `--color-background` | `#F1F5F9` | Page background, table row hover | n/a (see the curation log, 2026-11-30) |
+| `--color-surface` | `#FFFFFF` | Cards, table background | 1.10:1 vs page, so surfaces also get a border |
+| `--color-foreground` | `#0F172A` | Body text | 17.9:1 on surface, 16.3:1 on page |
 | `--color-muted-foreground` | `#475569` | Secondary text, table headers | 7.6:1 on surface |
 | `--color-primary` | `#334155` | Headings, secondary buttons, focus ring | 10.4:1 on surface |
 | `--color-accent` | `#047857` | Primary buttons (white text), links | 5.5:1 with white |
@@ -107,6 +107,7 @@ What the generator proposed, and what was changed and why:
 | Fira Code for headings, Fira Sans for body | Monospace headings read as code, not as a product | Fira Sans everywhere; Fira Code only for SKUs and ids; tabular numbers for prices and stock |
 | Cards with `--shadow-md`, hover shadow, `translateY(-2px)`, `cursor: pointer` | Contradicts its own "flat, no shadows" style and "no layout-shifting hovers" rule; cards aren't clickable | Flat cards: a 1px border, no shadow, no hover |
 | Card background `#F8FAFC` | The same as the page background (1.05:1), so cards are invisible | Cards `#FFFFFF` on the `#F8FAFC` page, with a border |
+| Page background `#F8FAFC` (reviewed 2026-11-30 with both screens built) | White cards barely separate from the page (1.05:1) | `#F1F5F9`: cards separate about twice as clearly (1.10:1), and everything on the page still passes AA (body 16.3, muted 6.9, headings 9.5, the green back link 5.0, input border 4.3). `#E8EDF2` was rejected: the link drops to 4.7 and the page looks heavy |
 | Accent `#059669` with black text | Passes (5.6:1), but black on green looks off, and white on it fails (3.8:1) | `#047857` with white text (5.5:1) |
 | Input border `#E2E8F0` | 1.2:1, fails the 3:1 rule for controls | `#64748B` (4.8:1); `#E6E8EA` only for decorative dividers |
 | Destructive `#DC2626` for all error uses | 4.8:1 is fine for buttons, thin for small text | Kept for buttons; `#B91C1C` (6.5:1) for error text and the badge |

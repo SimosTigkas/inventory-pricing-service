@@ -69,7 +69,9 @@ function ItemsPage() {
     </table>
     </div>
     {data?.next_after != null && (
-      <button onClick={() => setSearchParams({ after: String(data.next_after) })}>Next</button>
+      <div className="pager">
+        <button onClick={() => setSearchParams({ after: String(data.next_after) })}>Next</button>
+      </div>
     )}
   </div>
 )
