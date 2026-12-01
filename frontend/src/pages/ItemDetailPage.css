@@ -101,7 +101,12 @@
   transition: background-color var(--transition);
 }
 
-.card button:hover,
+.card button:hover:not(:disabled),
 .pager button:hover {
-  background: #065f46;
+  background: var(--color-accent-hover);
+}
+
+.card button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }

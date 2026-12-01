@@ -19,17 +19,20 @@ All contrast ratios below were measured with the WCAG 2.x formula. The targets a
 
 ## Colour tokens
 
+**Palette: warm bakery** (chosen 2026-12-01, replacing the cool slate + green; see the curation log). Warm "stone" neutrals instead of cool slate, a warm sand page, espresso brown for headings, deep amber for actions.
+
 | Token | Hex | Use | Contrast |
 | --- | --- | --- | --- |
-| `--color-background` | `#F1F5F9` | Page background, table row hover | n/a (see the curation log, 2026-11-30) |
-| `--color-surface` | `#FFFFFF` | Cards, table background | 1.10:1 vs page, so surfaces also get a border |
-| `--color-foreground` | `#0F172A` | Body text | 17.9:1 on surface, 16.3:1 on page |
-| `--color-muted-foreground` | `#475569` | Secondary text, table headers | 7.6:1 on surface |
-| `--color-primary` | `#334155` | Headings, secondary buttons, focus ring | 10.4:1 on surface |
-| `--color-accent` | `#047857` | Primary buttons (white text), links | 5.5:1 with white |
-| `--color-on-accent` | `#FFFFFF` | Text on accent | 5.5:1 |
-| `--color-border-control` | `#64748B` | Input and select borders | 4.8:1 on surface |
-| `--color-border-subtle` | `#E6E8EA` | Table row dividers, card borders (decoration only) | 1.2:1 (fine: not a control) |
+| `--color-background` | `#F0E8DC` | Page background (warm sand), table row hover | n/a |
+| `--color-surface` | `#FFFFFF` | Cards, table background | 1.22:1 vs page, plus a border |
+| `--color-foreground` | `#1C1917` | Body text (warm near-black) | 17.5:1 on surface, 14.4:1 on page |
+| `--color-muted-foreground` | `#57534E` | Secondary text, table headers, stat labels | 7.6:1 on surface, 6.3:1 on page |
+| `--color-primary` | `#44342A` | Headings (espresso), focus ring | 11.9:1 on surface, 9.8:1 on page |
+| `--color-accent` | `#9C4508` | Primary buttons (white text), links (amber) | 6.4:1 with white; as link text 6.4:1 on surface, 5.3:1 on page |
+| `--color-accent-hover` | `#7C2D12` | Button hover | 9.4:1 with white |
+| `--color-on-accent` | `#FFFFFF` | Text on accent | 6.4:1 |
+| `--color-border-control` | `#78716C` | Input borders | 4.8:1 on surface |
+| `--color-border-subtle` | `#E7E5E4` | Table row dividers, card borders (decoration only) | 1.3:1 (fine: not a control) |
 | `--color-destructive` | `#DC2626` | Destructive button background (white text) | 4.8:1 with white |
 | `--color-destructive-text` | `#B91C1C` | Error messages, the "Out of stock" badge text | 6.5:1 on surface |
 | `--color-destructive-subtle` | `#FEF2F2` | "Out of stock" badge background | badge text 5.9:1 on it |
@@ -108,6 +111,8 @@ What the generator proposed, and what was changed and why:
 | Cards with `--shadow-md`, hover shadow, `translateY(-2px)`, `cursor: pointer` | Contradicts its own "flat, no shadows" style and "no layout-shifting hovers" rule; cards aren't clickable | Flat cards: a 1px border, no shadow, no hover |
 | Card background `#F8FAFC` | The same as the page background (1.05:1), so cards are invisible | Cards `#FFFFFF` on the `#F8FAFC` page, with a border |
 | Page background `#F8FAFC` (reviewed 2026-11-30 with both screens built) | White cards barely separate from the page (1.05:1) | `#F1F5F9`: cards separate about twice as clearly (1.10:1), and everything on the page still passes AA (body 16.3, muted 6.9, headings 9.5, the green back link 5.0, input border 4.3). `#E8EDF2` was rejected: the link drops to 4.7 and the page looks heavy |
+| Cool slate + green palette (reviewed 2026-12-01) | Correct and calm, but generic: nothing says "bakery" | **Warm bakery palette** (Simos's choice): cream page `#FAF7F2`, warm stone neutrals (`#1C1917`, `#57534E`, `#78716C`, `#E7E5E4`), espresso headings `#44342A`, amber accent. The first amber, `#B45309`, passed AA but gave the link only 4.7:1 on the cream page, the same margin rejected above, so the accent is the deeper `#A84D08` (5.3:1 on the page, 5.6:1 with white). The red badge and error colours are unchanged (5.9:1 and 6.5:1) |
+| Cream page `#FAF7F2` (reviewed 2026-12-01) | Too light: white cards hardly separate from it (1.07:1) | **Warm sand `#F0E8DC`** (Simos's choice): cards separate clearly (1.22:1). A darker page weakens the amber link on it (`#A84D08` would fall to 4.6:1), so the accent deepens to `#9C4508` (5.3:1 on the page, 6.4:1 with white) and the hover to `#7C2D12`. The darker "latte" `#EBE1D1` was considered; it needed an even browner amber for the same margin. Everything on the page still passes AA: body 14.4, muted 6.3, headings 9.8, error text 5.3 |
 | Accent `#059669` with black text | Passes (5.6:1), but black on green looks off, and white on it fails (3.8:1) | `#047857` with white text (5.5:1) |
 | Input border `#E2E8F0` | 1.2:1, fails the 3:1 rule for controls | `#64748B` (4.8:1); `#E6E8EA` only for decorative dividers |
 | Destructive `#DC2626` for all error uses | 4.8:1 is fine for buttons, thin for small text | Kept for buttons; `#B91C1C` (6.5:1) for error text and the badge |

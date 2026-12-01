@@ -15,6 +15,8 @@ function ItemDetailPage() {
   const [version, setVersion] = useState(0)
   const [delta, setDelta] = useState('')
   const [stockError, setStockError] = useState<string | null>(null)
+  const [priceSaving, setPriceSaving] = useState(false)
+  const [stockSaving, setStockSaving] = useState(false)
   const { id } = useParams()
 
 
@@ -52,6 +54,7 @@ async function handleSubmit(e: React.FormEvent) {
     setFormError('Enter a price like 4,50')
     return
   }
+  setPriceSaving(true)
   try {
     const res = await fetch(`/api/items/${id}`, {
       method: 'PATCH',
@@ -65,6 +68,8 @@ async function handleSubmit(e: React.FormEvent) {
     setVersion((v) => v + 1)
   } catch {
     setFormError('Could not reach the server')
+  } finally {
+    setPriceSaving(false)
   }
 }
 
@@ -77,6 +82,7 @@ async function handleAdjustStock(e: React.FormEvent) {
     setStockError('Enter a whole number like 10 or -3')
     return
   }
+  setStockSaving(true)
   try {
     const res = await fetch(`/api/items/${id}/stock-adjustments`, {
       method: 'POST',
@@ -87,6 +93,7 @@ async function handleAdjustStock(e: React.FormEvent) {
     if (!res.ok) { setStockError(body.error); return }
     setDelta('')
     setVersion((v) => v + 1)
+    setStockSaving(false)
   } catch {
     setStockError('Could not reach the server')
   }
@@ -117,14 +124,18 @@ return (
         <label htmlFor="changed-by">Changed by</label>
         <input id="changed-by" value={changedBy} onChange={(e) => setChangedBy(e.target.value)} />
         {formError && <p role="alert" className="form-error">{formError}</p>}
-        <button type="submit">Change price</button>
+        <button type="submit" disabled={priceSaving}>
+          {priceSaving ? 'Saving…' : 'Change price'}
+        </button>
       </form>
       <form onSubmit={handleAdjustStock} className="card">
         <h2>Adjust stock</h2>
         <label htmlFor="delta">Units (+ restock, − remove)</label>
         <input id="delta" inputMode="numeric" value={delta} onChange={(e) => setDelta(e.target.value)} />
         {stockError && <p role="alert" className="form-error">{stockError}</p>}
-        <button type="submit">Adjust stock</button>
+        <button type="submit" disabled={stockSaving}>
+          {stockSaving ? 'Adjusting…' : 'Adjust stock'}
+        </button>
       </form>
     </div>
     <div className="table-wrap">
