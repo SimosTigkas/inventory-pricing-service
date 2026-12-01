@@ -1,14 +1,21 @@
 .app-header {
-  background: var(--color-surface);
-  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-header);
   padding: var(--space-md) var(--space-lg);
 }
 
 .app-title {
-  color: var(--color-primary);
+  color: var(--color-on-header);
   font-weight: 600;
   font-size: 18px;
   text-decoration: none;
+}
+
+.app-title:hover {
+  text-decoration: underline;
+}
+
+.app-header :focus-visible {
+  outline-color: var(--color-on-header);
 }
 
 .app-main {

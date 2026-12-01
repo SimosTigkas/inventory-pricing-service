@@ -1,6 +1,9 @@
 :root {
   --color-background: #f0e8dc;
   --color-surface: #ffffff;
+  --color-header: #44342a;
+  --color-on-header: #faf7f2;
+  --color-row-hover: #faf7f2;
   --color-foreground: #1c1917;
   --color-muted-foreground: #57534e;
   --color-primary: #44342a;

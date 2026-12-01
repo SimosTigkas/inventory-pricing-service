@@ -41,7 +41,7 @@
 }
 
 .items-table tbody tr:hover {
-  background: var(--color-background);
+  background: var(--color-row-hover);
 }
 
 .items-table a {
