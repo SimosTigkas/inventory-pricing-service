@@ -72,7 +72,13 @@ Then open:
 - API: http://localhost:8080 (e.g. http://localhost:8080/health)
 - API docs: [`docs/openapi.yaml`](docs/openapi.yaml)
 
-The database starts empty; create items with `POST /items` (see below).
+The database starts empty. To load 21 demo items with stock, run this in a second terminal once the API is up (the API creates the tables at startup):
+
+```bash
+docker compose exec -T db psql -U inventory -d inventory < backend/seed/seed.sql
+```
+
+It is safe to run more than once. Or create your own items with `POST /items` (see below).
 
 > Test this on a fresh clone before every release. A broken quickstart is the fastest way to lose a reviewer.
 
@@ -166,6 +172,7 @@ _TODO: an honest short section written at the end of the project._
 backend/
   cmd/api/          HTTP handlers, main.go and the handler tests
   migrations/       goose SQL migrations (embedded into the binary)
+  seed/seed.sql     optional demo data (21 items with stock), run by hand
   Dockerfile
 frontend/
   src/pages/        ItemsPage (stock table) and ItemDetailPage (forms, history)
