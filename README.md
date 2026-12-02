@@ -17,8 +17,6 @@ There is no hosted demo: `docker compose up --build` starts the whole stack loca
 
 Merchants need to track stock and change prices while many orders arrive at the same time. The hard part is correctness: two orders must never reserve the last item together, and every price change must be traceable.
 
-_TODO: add 2-3 sentences in your own words about what you found hard and why it matters._
-
 ## Key features
 
 - [x] Create, list, view and rename items via a REST API, each with its own stock row
@@ -158,10 +156,6 @@ The handler tests (28 test functions) run against a real Postgres, in a separate
 - `TestCreateReservationRace`: 10 orders for an item with 1 unit in stock. Exactly one gets `201`, nine get `409`, and the stock shows 1 reserved.
 - `TestConfirmReservationRace`: 10 concurrent confirms of the same reservation. Exactly one succeeds and the units leave stock once.
 - `TestUpdateItemPriceRace`: 10 concurrent price changes. The history must form an unbroken chain (each row's old price equals the previous row's new price). With `FOR UPDATE` removed, 8 of the 10 rows recorded the same old price, which is how the test proves the lock is needed.
-
-## What I learned / what I'd do next
-
-_TODO: an honest short section written at the end of the project._
 
 ## Project structure
 
