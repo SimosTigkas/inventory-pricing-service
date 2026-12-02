@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router'
 import { formatPrice } from '../format'
 import './ItemsPage.css'
 
+const PAGE_SIZE = 16
 
 function ItemsPage() {
   const [data, setData] = useState<ListItemsResponse | null>(null)
@@ -18,7 +19,9 @@ function ItemsPage() {
   async function load() {
     try {
       setLoading(true)
-      const url = after === null ? '/api/items' : `/api/items?after=${after}`
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE) })
+      if (after !== null) params.set('after', after)
+      const url = `/api/items?${params}`
       const res = await fetch(url, { signal: controller.signal })
       const body = await res.json()
       if (!res.ok) {
