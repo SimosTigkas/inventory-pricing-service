@@ -1,11 +1,3 @@
--- Demo data: 21 bakery items with stock. Not a migration, so it never runs
--- on its own (and never touches the test database). Run it after the API
--- has started, because the API creates the tables:
---
---   docker compose exec -T db psql -U inventory -d inventory < backend/seed/seed.sql
---
--- Safe to run more than once: existing SKUs and stock rows are left alone.
-
 BEGIN;
 
 INSERT INTO items (sku, name, price_cents) VALUES
