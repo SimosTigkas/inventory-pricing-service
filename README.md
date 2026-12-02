@@ -9,10 +9,9 @@
 
 ## Demo
 
-<!-- TODO: replace with a screenshot or GIF of the merchant dashboard -->
+![Merchant dashboard: the stock table with each item's SKU, price, and on-hand, reserved and available units](docs/images/dashboard.png)
 
-- Live demo: _TODO_
-- 2-minute video walkthrough: _TODO_
+There is no hosted demo: `docker compose up --build` starts the whole stack locally (see [Getting started](#getting-started)).
 
 ## The problem
 
@@ -42,7 +41,7 @@ flowchart LR
 
 A request arrives at a handler registered on Go's standard `net/http` router (method and path patterns such as `POST /items/{id}/stock-adjustments`). The handler parses and validates the input (`400` with a message on bad input), then talks to Postgres through a `pgxpool` connection pool. Anything that reads a value and then writes based on it runs in a transaction that locks the affected row with `SELECT ... FOR UPDATE`; Postgres `CHECK` and `UNIQUE` constraints act as a second safety net. Errors become JSON `{"error": "..."}` responses; database details are logged, never returned. There is no separate service or repository layer: each handler owns its SQL, which keeps a small API easy to follow.
 
-**Part of a larger platform:** this service is the first of three projects. The second, [fulfillment-dispatch-engine](https://github.com/SimosTigkas/fulfillment-dispatch-engine), reserves stock from this service over gRPC. The third, [event-pipeline-ops](https://github.com/SimosTigkas/event-pipeline-ops), consumes the events.
+**Part of a larger platform:** this service is the first of three projects. The second, `fulfillment-dispatch-engine` (in progress), will reserve stock from this service over gRPC. The third, `event-pipeline-ops` (planned), will consume the order events.
 
 ## Tech stack
 
@@ -79,8 +78,6 @@ docker compose exec -T db psql -U inventory -d inventory < backend/seed/seed.sql
 ```
 
 It is safe to run more than once. Or create your own items with `POST /items` (see below).
-
-> Test this on a fresh clone before every release. A broken quickstart is the fastest way to lose a reviewer.
 
 ### Development without the full stack
 
@@ -181,10 +178,11 @@ frontend/
 docs/
   openapi.yaml      API specification
   design.md         original design notes
+  images/           README screenshot
 docker-compose.yml  Postgres + API + dashboard
 .github/workflows/  CI
 ```
 
 ## License
 
-_TODO_
+MIT. See [LICENSE](LICENSE).
