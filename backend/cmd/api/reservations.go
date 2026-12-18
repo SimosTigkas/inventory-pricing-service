@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,89 +33,125 @@ type reservationRequest struct {
 	Items   []reservationLineRequest `json:"items"`
 }
 
+type errKind int
+
+const (
+	kindInvalid errKind = iota
+	kindNotFound
+	kindNotEnoughStock
+	kindAlreadyExists
+)
+
+type reservationError struct {
+	kind errKind
+	msg  string
+}
+
+func (e *reservationError) Error() string {
+	return e.msg
+}
+
+func newReservationError(kind errKind, format string, args ...any) error {
+	return &reservationError{kind: kind, msg: fmt.Sprintf(format, args...)}
+}
+
 func (s *server) handleCreateReservation(w http.ResponseWriter, r *http.Request) {
 	var req reservationRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 		return
 	}
-	if req.OrderID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "order_id is required"})
+	res, err := s.reserve(r.Context(), req.OrderID, req.Items)
+	if err != nil {
+		writeReservationError(w, err)
 		return
 	}
-	if len(req.Items) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "items are required"})
+	writeJSON(w, http.StatusCreated, res)
+}
+
+func writeReservationError(w http.ResponseWriter, err error) {
+	var rerr *reservationError
+	if !errors.As(err, &rerr) {
+		writeInternalError(w, err)
 		return
+	}
+	status := http.StatusInternalServerError
+	switch rerr.kind {
+	case kindInvalid:
+		status = http.StatusBadRequest
+	case kindNotFound:
+		status = http.StatusNotFound
+	case kindNotEnoughStock, kindAlreadyExists:
+		status = http.StatusConflict
+	}
+	writeJSON(w, status, map[string]string{"error": rerr.msg})
+}
+
+func (s *server) reserve(ctx context.Context, orderID string, lines []reservationLineRequest) (reservation, error) {
+	if orderID == "" {
+		return reservation{}, newReservationError(kindInvalid, "order_id is required")
+	}
+	if len(lines) == 0 {
+		return reservation{}, newReservationError(kindInvalid, "items are required")
 	}
 	seen := map[int64]bool{}
-	for _, line := range req.Items {
+	for _, line := range lines {
 		if line.Quantity <= 0 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("quantity for item %d must be positive", line.ItemID)})
-			return
+			return reservation{}, newReservationError(kindInvalid, "quantity for item %d must be positive", line.ItemID)
 		}
 		if seen[line.ItemID] {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("item %d appears more than once", line.ItemID)})
-			return
+			return reservation{}, newReservationError(kindInvalid, "item %d appears more than once", line.ItemID)
 		}
 		seen[line.ItemID] = true
 	}
-	ctx := r.Context()
-	slices.SortFunc(req.Items, func(a, b reservationLineRequest) int {
+	lines = slices.Clone(lines)
+	slices.SortFunc(lines, func(a, b reservationLineRequest) int {
 		return cmp.Compare(a.ItemID, b.ItemID)
 	})
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		writeInternalError(w, err)
-		return
+		return reservation{}, fmt.Errorf("reserve: begin: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	for _, line := range req.Items {
+	for _, line := range lines {
 		var onHand, reserved int
 		err := tx.QueryRow(ctx,
 			`SELECT on_hand, reserved FROM stock WHERE item_id = $1 FOR UPDATE`, line.ItemID).Scan(&onHand, &reserved)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return reservation{}, newReservationError(kindNotFound, "item %d not found", line.ItemID)
+		}
 		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("item %d not found", line.ItemID)})
-				return
-			}
-			writeInternalError(w, err)
-			return
+			return reservation{}, fmt.Errorf("reserve: lock stock of item %d: %w", line.ItemID, err)
 		}
 		if onHand-reserved < line.Quantity {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("not enough stock for item %d", line.ItemID)})
-			return
+			return reservation{}, newReservationError(kindNotEnoughStock, "not enough stock for item %d", line.ItemID)
 		}
 		_, err = tx.Exec(ctx, `UPDATE stock SET reserved = reserved + $1, updated_at = now() WHERE item_id = $2`, line.Quantity, line.ItemID)
 		if err != nil {
-			writeInternalError(w, err)
-			return
+			return reservation{}, fmt.Errorf("reserve: update stock of item %d: %w", line.ItemID, err)
 		}
 	}
 	var res reservation
 	err = tx.QueryRow(ctx,
 		`INSERT INTO reservations (order_id) VALUES ($1)
-		RETURNING id, order_id, status, created_at, updated_at`, req.OrderID).Scan(&res.ID, &res.OrderID, &res.Status, &res.CreatedAt, &res.UpdatedAt)
+		RETURNING id, order_id, status, created_at, updated_at`, orderID).Scan(&res.ID, &res.OrderID, &res.Status, &res.CreatedAt, &res.UpdatedAt)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "reservation request already exists"})
-			return
+			return reservation{}, newReservationError(kindAlreadyExists, "reservation request already exists")
 		}
-		writeInternalError(w, err)
-		return
+		return reservation{}, fmt.Errorf("reserve: insert reservation: %w", err)
 	}
-	for _, line := range req.Items {
+	for _, line := range lines {
 		_, err = tx.Exec(ctx, `INSERT INTO reservation_lines (reservation_id, item_id, quantity) VALUES ($1, $2, $3)`, res.ID, line.ItemID, line.Quantity)
 		if err != nil {
-			writeInternalError(w, err)
-			return
+			return reservation{}, fmt.Errorf("reserve: insert line for item %d: %w", line.ItemID, err)
 		}
 	}
-	if err = tx.Commit(ctx); err != nil {
-		writeInternalError(w, err)
-		return
+	if err := tx.Commit(ctx); err != nil {
+		return reservation{}, fmt.Errorf("reserve: commit: %w", err)
 	}
-	writeJSON(w, http.StatusCreated, res)
+	return res, nil
 }
 
 func (s *server) finishReservation(w http.ResponseWriter, r *http.Request, newStatus, stockSQL string) {

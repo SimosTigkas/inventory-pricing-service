@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package inventory.v1;
+
+option go_package = "github.com/SimosTigkas/inventory-pricing-service/backend/gen/inventory/v1;inventoryv1";
+
+service InventoryService {
+  rpc Reserve(ReserveRequest) returns (ReserveResponse);
+  rpc Confirm(ConfirmRequest) returns (ConfirmResponse);
+  rpc Release(ReleaseRequest) returns (ReleaseResponse);
+}
+
+message ReserveLine {
+  int64 item_id = 1;
+  int32 quantity = 2;
+}
+
+message ReserveRequest {
+  string order_id = 1;
+  repeated ReserveLine lines = 2;
+}
+
+message ReserveResponse {
+  int64 reservation_id = 1;
+}
+
+message ConfirmRequest {
+  string order_id = 1;
+}
+
+message ReleaseRequest {
+  string order_id = 1;
+}
+
+message ConfirmResponse {}
+
+message ReleaseResponse {}
