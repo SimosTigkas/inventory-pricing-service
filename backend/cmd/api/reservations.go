@@ -40,6 +40,7 @@ const (
 	kindNotFound
 	kindNotEnoughStock
 	kindAlreadyExists
+	kindWrongState
 )
 
 type reservationError struct {
@@ -81,7 +82,7 @@ func writeReservationError(w http.ResponseWriter, err error) {
 		status = http.StatusBadRequest
 	case kindNotFound:
 		status = http.StatusNotFound
-	case kindNotEnoughStock, kindAlreadyExists:
+	case kindNotEnoughStock, kindAlreadyExists, kindWrongState:
 		status = http.StatusConflict
 	}
 	writeJSON(w, status, map[string]string{"error": rerr.msg})
@@ -154,79 +155,76 @@ func (s *server) reserve(ctx context.Context, orderID string, lines []reservatio
 	return res, nil
 }
 
-func (s *server) finishReservation(w http.ResponseWriter, r *http.Request, newStatus, stockSQL string) {
+const (
+	confirmStockSQL = `UPDATE stock SET on_hand = on_hand - $1, reserved = reserved - $1, updated_at = now() WHERE item_id = $2`
+	releaseStockSQL = `UPDATE stock SET reserved = reserved - $1, updated_at = now() WHERE item_id = $2`
+)
+
+func (s *server) handleConfirmReservation(w http.ResponseWriter, r *http.Request) {
+	s.handleFinishReservation(w, r, "confirmed", confirmStockSQL)
+}
+
+func (s *server) handleReleaseReservation(w http.ResponseWriter, r *http.Request) {
+	s.handleFinishReservation(w, r, "released", releaseStockSQL)
+}
+
+func (s *server) handleFinishReservation(w http.ResponseWriter, r *http.Request, newStatus, stockSQL string) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id must be a number"})
 		return
 	}
-	ctx := r.Context()
+	res, err := s.finishReservation(r.Context(), id, newStatus, stockSQL)
+	if err != nil {
+		writeReservationError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *server) finishReservation(ctx context.Context, id int64, newStatus, stockSQL string) (reservation, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		writeInternalError(w, err)
-		return
+		return reservation{}, fmt.Errorf("finish reservation: begin: %w", err)
 	}
 	defer tx.Rollback(ctx)
 	var status string
 	err = tx.QueryRow(ctx,
 		`SELECT status FROM reservations WHERE id = $1 FOR UPDATE`, id).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return reservation{}, newReservationError(kindNotFound, "reservation %d not found", id)
+	}
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("reservation %d not found", id)})
-			return
-		}
-		writeInternalError(w, err)
-		return
+		return reservation{}, fmt.Errorf("finish reservation: lock reservation %d: %w", id, err)
 	}
 	if status != "pending" {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("reservation %d is already %s", id, status)})
-		return
+		return reservation{}, newReservationError(kindWrongState, "reservation %d is already %s", id, status)
 	}
-	var lines []reservationLineRequest
 	rows, err := tx.Query(ctx, `SELECT item_id, quantity FROM reservation_lines WHERE reservation_id = $1 ORDER BY item_id`, id)
 	if err != nil {
-		writeInternalError(w, err)
-		return
+		return reservation{}, fmt.Errorf("finish reservation: read lines: %w", err)
 	}
-	defer rows.Close()
-	for rows.Next() {
+	lines, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (reservationLineRequest, error) {
 		var l reservationLineRequest
-		if err := rows.Scan(&l.ItemID, &l.Quantity); err != nil {
-			writeInternalError(w, err)
-			return
-		}
-		lines = append(lines, l)
-	}
-	if err := rows.Err(); err != nil {
-		writeInternalError(w, err)
-		return
+		err := row.Scan(&l.ItemID, &l.Quantity)
+		return l, err
+	})
+	if err != nil {
+		return reservation{}, fmt.Errorf("finish reservation: read lines: %w", err)
 	}
 	for _, line := range lines {
-		_, err = tx.Exec(ctx, stockSQL, line.Quantity, line.ItemID)
-		if err != nil {
-			writeInternalError(w, err)
-			return
+		if _, err := tx.Exec(ctx, stockSQL, line.Quantity, line.ItemID); err != nil {
+			return reservation{}, fmt.Errorf("finish reservation: update stock of item %d: %w", line.ItemID, err)
 		}
 	}
 	var res reservation
 	err = tx.QueryRow(ctx,
 		`UPDATE reservations SET status = $2, updated_at = now() WHERE id = $1 RETURNING id, order_id, status, created_at, updated_at`, id, newStatus).Scan(&res.ID, &res.OrderID, &res.Status, &res.CreatedAt, &res.UpdatedAt)
 	if err != nil {
-		writeInternalError(w, err)
-		return
+		return reservation{}, fmt.Errorf("finish reservation: update status: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalError(w, err)
-		return
+		return reservation{}, fmt.Errorf("finish reservation: commit: %w", err)
 	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-func (s *server) handleConfirmReservation(w http.ResponseWriter, r *http.Request) {
-	s.finishReservation(w, r, "confirmed",
-		`UPDATE stock SET on_hand = on_hand - $1, reserved = reserved - $1, updated_at = now() WHERE item_id = $2`)
-}
-func (s *server) handleReleaseReservation(w http.ResponseWriter, r *http.Request) {
-	s.finishReservation(w, r, "released",
-		`UPDATE stock SET reserved = reserved - $1, updated_at = now() WHERE item_id = $2`)
+	return res, nil
 }

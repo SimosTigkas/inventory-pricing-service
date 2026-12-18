@@ -5,14 +5,17 @@ import (
 	"database/sql"
 	"encoding/json"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"time"
 
+	inventoryv1 "github.com/SimosTigkas/inventory-pricing-service/backend/gen/inventory/v1"
 	"github.com/SimosTigkas/inventory-pricing-service/backend/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"google.golang.org/grpc"
 )
 
 type server struct {
@@ -66,6 +69,23 @@ func main() {
 	mux.HandleFunc("PATCH /items/{id}", s.handleUpdateItem)
 	mux.HandleFunc("POST /items/{id}/stock-adjustments", s.handleAdjustStock)
 	mux.HandleFunc("GET /items/{id}/price-history", s.handleGetPriceHistory)
+
+	grpcPort := os.Getenv("GRPC_PORT")
+	if grpcPort == "" {
+		grpcPort = "9090"
+	}
+	lis, err := net.Listen("tcp", ":"+grpcPort)
+	if err != nil {
+		log.Fatalf("listen grpc: %v", err)
+	}
+	gs := grpc.NewServer()
+	inventoryv1.RegisterInventoryServiceServer(gs, &grpcServer{s: s})
+	go func() {
+		log.Printf("grpc listening on %s", lis.Addr())
+		if err := gs.Serve(lis); err != nil {
+			log.Fatalf("serve grpc: %v", err)
+		}
+	}()
 
 	srv := &http.Server{
 		Addr:              ":" + port,
