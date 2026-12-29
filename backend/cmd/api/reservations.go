@@ -188,17 +188,20 @@ func (s *server) finishReservation(ctx context.Context, id int64, newStatus, sto
 		return reservation{}, fmt.Errorf("finish reservation: begin: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	var status string
+	var res reservation
 	err = tx.QueryRow(ctx,
-		`SELECT status FROM reservations WHERE id = $1 FOR UPDATE`, id).Scan(&status)
+		`SELECT id, order_id, status, created_at, updated_at FROM reservations WHERE id = $1 FOR UPDATE`, id).Scan(&res.ID, &res.OrderID, &res.Status, &res.CreatedAt, &res.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return reservation{}, newReservationError(kindNotFound, "reservation %d not found", id)
 	}
 	if err != nil {
 		return reservation{}, fmt.Errorf("finish reservation: lock reservation %d: %w", id, err)
 	}
-	if status != "pending" {
-		return reservation{}, newReservationError(kindWrongState, "reservation %d is already %s", id, status)
+	if res.Status == newStatus {
+		return res, nil
+	}
+	if res.Status != "pending" {
+		return reservation{}, newReservationError(kindWrongState, "reservation %d is already %s", id, res.Status)
 	}
 	rows, err := tx.Query(ctx, `SELECT item_id, quantity FROM reservation_lines WHERE reservation_id = $1 ORDER BY item_id`, id)
 	if err != nil {
@@ -217,7 +220,6 @@ func (s *server) finishReservation(ctx context.Context, id int64, newStatus, sto
 			return reservation{}, fmt.Errorf("finish reservation: update stock of item %d: %w", line.ItemID, err)
 		}
 	}
-	var res reservation
 	err = tx.QueryRow(ctx,
 		`UPDATE reservations SET status = $2, updated_at = now() WHERE id = $1 RETURNING id, order_id, status, created_at, updated_at`, id, newStatus).Scan(&res.ID, &res.OrderID, &res.Status, &res.CreatedAt, &res.UpdatedAt)
 	if err != nil {

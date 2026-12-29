@@ -370,7 +370,8 @@ paths:
       operationId: confirmReservation
       responses:
         "200":
-          description: The confirmed reservation.
+          description: >
+            The confirmed reservation. Idempotent: confirming an already confirmed reservation returns it unchanged.
           content:
             application/json:
               schema:
@@ -387,7 +388,7 @@ paths:
                 error: reservation 42 not found
         "409":
           description: >
-            The reservation is no longer pending. Message: "reservation {id} is already {status}".
+            The reservation was already released, so it can't be confirmed. Message: "reservation {id} is already {status}".
           content:
             application/json:
               schema:
@@ -404,7 +405,8 @@ paths:
       operationId: releaseReservation
       responses:
         "200":
-          description: The released reservation.
+          description: >
+            The released reservation. Idempotent: releasing an already released reservation returns it unchanged.
           content:
             application/json:
               schema:
@@ -421,13 +423,13 @@ paths:
                 error: reservation 42 not found
         "409":
           description: >
-            The reservation is no longer pending. Message: "reservation {id} is already {status}".
+            The reservation was already confirmed, so it can't be released. Message: "reservation {id} is already {status}".
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
               example:
-                error: reservation 42 is already released
+                error: reservation 42 is already confirmed
         "500":
           $ref: "#/components/responses/InternalError"
 

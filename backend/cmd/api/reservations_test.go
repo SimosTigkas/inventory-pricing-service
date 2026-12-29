@@ -475,7 +475,7 @@ func TestConfirmReservationRace(t *testing.T) {
 			t.Errorf("got code %d, want 200 or 409", codes[i])
 		}
 	}
-	if count200 != 1 || count409 != 9 {
+	if count200 != 10 || count409 != 0 {
 		t.Fatalf("got %d 200s and %d 409s, codes = %v", count200, count409, codes)
 	}
 	onHand1, reserved1 := stockOf(t, s, oatID)

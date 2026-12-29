@@ -322,11 +322,12 @@ func TestGRPCFinishErrors(t *testing.T) {
 		first, second string
 		wantDBStatus  string
 		wantOnHand    int
+		wantCode      codes.Code
 	}{
-		{"confirm", "confirm", "confirmed", 3},
-		{"confirm", "release", "confirmed", 3},
-		{"release", "confirm", "released", 5},
-		{"release", "release", "released", 5},
+		{"confirm", "confirm", "confirmed", 3, codes.OK},
+		{"confirm", "release", "confirmed", 3, codes.FailedPrecondition},
+		{"release", "confirm", "released", 5, codes.FailedPrecondition},
+		{"release", "release", "released", 5, codes.OK},
 	}
 	for _, tt := range tests {
 		t.Run(tt.second+" after "+tt.first, func(t *testing.T) {
@@ -336,7 +337,11 @@ func TestGRPCFinishErrors(t *testing.T) {
 			id := createReservation(t, s, "ord-1", oatID, 2)
 			wantStatus(t, grpcFinish(t, client, tt.first, "ord-1"), codes.OK, "")
 			err := grpcFinish(t, client, tt.second, "ord-1")
-			wantStatus(t, err, codes.FailedPrecondition, fmt.Sprintf("reservation %d is already %s", id, tt.wantDBStatus))
+			msg := ""
+			if tt.wantCode != codes.OK {
+				msg = fmt.Sprintf("reservation %d is already %s", id, tt.wantDBStatus)
+			}
+			wantStatus(t, err, tt.wantCode, msg)
 			onHand, reserved := stockOf(t, s, oatID)
 			if onHand != tt.wantOnHand || reserved != 0 {
 				t.Errorf("on_hand = %d, reserved = %d, want %d and 0", onHand, reserved, tt.wantOnHand)

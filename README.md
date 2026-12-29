@@ -114,8 +114,8 @@ If the full Compose stack is running, stop its API first (`docker compose stop a
 | `POST` | `/items/{id}/stock-adjustments` | Add (`delta` > 0) or remove (`delta` < 0) units. `409` if it would leave fewer units than are reserved |
 | `GET` | `/items/{id}/price-history` | The item's price changes, newest first (`[]` if none) |
 | `POST` | `/reservations` | Reserve units of one or more items for an order. `409` if any item lacks stock or the `order_id` was already used |
-| `POST` | `/reservations/{id}/confirm` | Delivered: the units leave stock. `409` if no longer pending |
-| `POST` | `/reservations/{id}/release` | Cancelled: the units become available again. `409` if no longer pending |
+| `POST` | `/reservations/{id}/confirm` | Delivered: the units leave stock. Confirming again returns `200` and changes nothing; `409` if already released |
+| `POST` | `/reservations/{id}/release` | Cancelled: the units become available again. Releasing again returns `200` and changes nothing; `409` if already confirmed |
 
 Example: removing more units than are free (item 1 has 10 on hand, 8 reserved).
 
@@ -147,7 +147,7 @@ Errors carry the same messages as REST, with a gRPC status code instead of an HT
 | --- | --- | --- |
 | `InvalidArgument` | `400` | Empty `order_id`, no lines, a quantity of 0 or less, or an item listed twice |
 | `NotFound` | `404` | Unknown item, or no reservation for the `order_id` |
-| `FailedPrecondition` | `409` | Not enough stock, or the reservation is no longer pending |
+| `FailedPrecondition` | `409` | Not enough stock, or the reservation is already in the other final state (confirm after release, or release after confirm) |
 | `AlreadyExists` | `409` | The `order_id` already has a reservation |
 
 REST uses `409` for all three conflicts; gRPC gives a repeated `order_id` its own code, so the caller can tell it apart from "out of stock".
@@ -185,7 +185,7 @@ The tests (37 test functions, 9 of them for gRPC) run against a real Postgres, i
 
 - `TestCreateReservationRace`: 10 orders for an item with 1 unit in stock. Exactly one gets `201`, nine get `409`, and the stock shows 1 reserved.
 - `TestGRPCReserveRace`: the same race through the gRPC client. Exactly one gets `OK`, nine get `FailedPrecondition`, and the stock shows 1 reserved.
-- `TestConfirmReservationRace`: 10 concurrent confirms of the same reservation. Exactly one succeeds and the units leave stock once.
+- `TestConfirmReservationRace`: 10 concurrent confirms of the same reservation. All succeed (confirm is idempotent), and the units leave stock exactly once.
 - `TestUpdateItemPriceRace`: 10 concurrent price changes. The history must form an unbroken chain (each row's old price equals the previous row's new price). With `FOR UPDATE` removed, 8 of the 10 rows recorded the same old price, which is how the test proves the lock is needed.
 
 ## Project structure
